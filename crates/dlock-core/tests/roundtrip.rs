@@ -1,25 +1,19 @@
 //! KDBX round-trip tests: saving and reopening a vault must not lose any data.
 //! All data here is fake.
 
+mod common;
+
 use std::collections::BTreeSet;
 
+use common::{fast_kdf, PASSWORD};
 use dlock_core::vault::{self, KdfParams, VaultError};
+use dlock_core::vault_file;
 use keepass::config::{CompressionConfig, DatabaseVersion, InnerCipherConfig, KdfConfig, OuterCipherConfig};
 use keepass::db::{fields, CustomDataItem, CustomDataValue, EntryId, Times, Value};
 use keepass::{Database, DatabaseKey};
 
-const PASSWORD: &str = "Test123!";
 const OTP_URI: &str = "otpauth://totp/Example:test@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Example";
 const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-fixtures/keepassxc-sample.kdbx");
-
-/// Cheap KDF settings so tests run fast; real vaults use `KdfParams::default()` or tuned values.
-fn fast_kdf() -> KdfParams {
-    KdfParams {
-        iterations: 1,
-        memory_bytes: 1024 * 1024,
-        parallelism: 1,
-    }
-}
 
 fn save_to_bytes(db: &mut Database) -> Vec<u8> {
     let mut bytes = Vec::new();
@@ -236,6 +230,12 @@ fn empty_password_is_rejected() {
     ));
 }
 
+#[test]
+fn measure_unlock_times_at_least_one_run() {
+    let time = vault::measure_unlock(&fast_kdf(), 0).expect("measure unlock");
+    assert!(time > std::time::Duration::ZERO);
+}
+
 /// Fails if the KeePassXC fixture is missing what test-fixtures/README.md describes,
 /// so an incomplete fixture can't make the round-trip test pass trivially.
 fn assert_fixture_has_readme_contents(db: &Database) {
@@ -288,14 +288,16 @@ fn keepassxc_fixture_round_trips() {
     assert!(lost.is_empty(), "XML elements lost on re-save: {lost:#?}");
 }
 
-/// Writes a sample vault for a manual check in KeePassXC (password `Test123!`).
-/// Run with: cargo test -p dlock-core -- --ignored write_sample_vault
+/// Writes a sample vault and one backup of it for a manual check in KeePassXC (password `Test123!`).
+/// Run with: cargo test -p dlock-core -- --ignored write_sample_vault --nocapture
 #[test]
 #[ignore]
 fn write_sample_vault() {
     let (mut db, _) = rich_database(&KdfParams::default());
     let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("dlock-sample.kdbx");
-    let mut file = std::fs::File::create(&path).expect("create sample vault file");
-    vault::save(&mut db, &mut file, PASSWORD).expect("save sample vault");
+    for _ in 0..2 {
+        vault_file::save(&mut db, &path, PASSWORD, vault_file::DEFAULT_BACKUPS).expect("save sample vault");
+    }
     println!("Wrote {}", path.display());
+    println!("Wrote {}", vault_file::backup_path(&path, 1).display());
 }

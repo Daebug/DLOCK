@@ -9,4 +9,6 @@ publish = false
 keepass = { version = "0.17", features = ["save_kdbx4"] }
 # Same Argon2 implementation keepass uses internally; needed for `argon2::Version` (not re-exported by keepass).
 rust-argon2 = "3"
+# Wipes the master password from memory when dropped; keepass already uses this version.
+secrecy = "0.10"
 thiserror = "2"

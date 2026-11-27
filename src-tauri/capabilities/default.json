@@ -4,6 +4,10 @@
   "description": "Capability for the main window",
   "windows": ["main"],
   "permissions": [
-    "core:default"
+    "core:default",
+    "allow-vault-status",
+    "allow-create-vault",
+    "allow-unlock-vault",
+    "allow-lock-vault"
   ]
 }

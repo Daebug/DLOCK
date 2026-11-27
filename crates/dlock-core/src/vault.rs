@@ -1,16 +1,20 @@
-//! Create, open and save KeePass KDBX 4 vaults.
+//! Create, open, save and safely edit KeePass KDBX 4 vaults.
 
 use std::io::{Read, Write};
+use std::time::{Duration, Instant};
 
 use keepass::config::{
     CompressionConfig, DatabaseConfig, DatabaseVersion, InnerCipherConfig, KdfConfig, OuterCipherConfig,
 };
-use keepass::db::DatabaseSaveError;
+use keepass::db::{DatabaseSaveError, EntryId, Times};
 use keepass::error::{DatabaseKeyError, DatabaseOpenError};
 use keepass::{Database, DatabaseKey};
 
 /// KDBX 4.1 — the only version the keepass crate can write.
 const KDBX4_MINOR_VERSION: u16 = 1;
+
+/// Fake password for the throwaway vault [`measure_unlock`] times.
+const MEASURE_PASSWORD: &str = "measure-unlock";
 
 /// Argon2id cost settings: how long and how much memory unlocking takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,12 +25,13 @@ pub struct KdfParams {
 }
 
 impl Default for KdfParams {
-    /// Provisional values; to be tuned to ~0.5–1 s unlock on the slowest phone.
+    /// 256 MiB, 2 iterations, 4 lanes: unlocks in ~0.74 s on the slowest test phone (Realme
+    /// RMX5353) and ~0.57 s on the Xiaomi 11T, measured with [`measure_unlock`] (see DECISIONS.md).
     fn default() -> Self {
         Self {
             iterations: 2,
-            memory_bytes: 64 * 1024 * 1024,
-            parallelism: 2,
+            memory_bytes: 256 * 1024 * 1024,
+            parallelism: 4,
         }
     }
 }
@@ -44,6 +49,24 @@ pub enum VaultError {
 
     #[error("could not save the vault: {0}")]
     Save(#[from] DatabaseSaveError),
+
+    #[error("could not read or write the vault file: {0}")]
+    Io(#[from] std::io::Error),
+
+    #[error("the saved vault did not match after reopening; the previous vault file was kept")]
+    VerifyFailed,
+
+    #[error("the vault is locked")]
+    Locked,
+
+    #[error("a vault file already exists at this location")]
+    AlreadyExists,
+
+    #[error("the entry or attachment doesn't exist")]
+    AttachmentNotFound,
+
+    #[error("the attachment's file is still used by this entry's history, another entry or another name")]
+    AttachmentInUse,
 }
 
 /// A new, empty vault: KDBX 4.1, AES-256, Argon2id, recycle bin enabled.
@@ -82,6 +105,50 @@ pub fn save(db: &mut Database, destination: &mut dyn Write, password: &str) -> R
         db.config.version = DatabaseVersion::KDB4(KDBX4_MINOR_VERSION);
     }
     db.save(destination, key)?;
+    Ok(())
+}
+
+/// How long unlocking a vault with these KDF settings takes on this device: the fastest of `runs`
+/// attempts (at least one), so a run slowed down by other apps doesn't count. Used to choose
+/// settings that unlock in about a second on the slowest device.
+pub fn measure_unlock(kdf: &KdfParams, runs: u32) -> Result<Duration, VaultError> {
+    let mut bytes = Vec::new();
+    save(&mut new_database(kdf), &mut bytes, MEASURE_PASSWORD)?;
+
+    let mut fastest = Duration::MAX;
+    for _ in 0..runs.max(1) {
+        let start = Instant::now();
+        let db = open(&mut &bytes[..], MEASURE_PASSWORD)?;
+        fastest = fastest.min(start.elapsed());
+        drop(db);
+    }
+    Ok(fastest)
+}
+
+/// Removes the attachment `name` from the current version of an entry.
+///
+/// keepass's own `remove_attachment_*` also deletes the file when the entry's history or another
+/// entry still uses it, leaving them pointing at nothing. So this only removes an attachment that
+/// nothing else uses, and returns [`VaultError::AttachmentInUse`] (changing nothing) otherwise.
+pub fn remove_attachment(db: &mut Database, entry_id: EntryId, name: &str) -> Result<(), VaultError> {
+    // keepass doesn't rebuild which entries use each attachment after opening a file; this does,
+    // and drops attachments nothing uses (they would only be dead weight in the file).
+    db.remove_unused_attachments();
+
+    let entry = db.entry(entry_id).ok_or(VaultError::AttachmentNotFound)?;
+    let attachment = entry.attachment_by_name(name).ok_or(VaultError::AttachmentNotFound)?;
+    // One user means only this entry's current version; it may still use the same stored file
+    // under a second name (KeePassXC stores identical files once).
+    let only_user = attachment.entries(true).count() == 1
+        && entry.attachments().filter(|other| other.id() == attachment.id()).count() == 1;
+    if !only_user {
+        return Err(VaultError::AttachmentInUse);
+    }
+
+    if let Some(mut entry) = db.entry_mut(entry_id) {
+        entry.remove_attachment_by_name(name);
+        entry.times.last_modification = Some(Times::now());
+    }
     Ok(())
 }
 
