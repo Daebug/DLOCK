@@ -1,0 +1,12 @@
+[package]
+name = "dlock-core"
+version = "0.1.0"
+description = "DLOCK core: vault, crypto, TOTP, import, sync"
+edition = "2024"
+publish = false
+
+[dependencies]
+keepass = { version = "0.17", features = ["save_kdbx4"] }
+# Same Argon2 implementation keepass uses internally; needed for `argon2::Version` (not re-exported by keepass).
+rust-argon2 = "3"
+thiserror = "2"
