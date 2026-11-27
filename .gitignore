@@ -1,0 +1,35 @@
+# Secrets and vault data (fake fixtures in test-fixtures/ are allowed)
+*.kdbx
+!test-fixtures/**/*.kdbx
+*.csv
+!test-fixtures/**/*.csv
+*.jks
+*.keystore
+*.bak
+.env*
+
+# Dependencies and build output
+node_modules/
+target/
+dist/
+dist-ssr/
+
+# Android (generated project build output and machine-specific files)
+src-tauri/gen/android/**/build/
+src-tauri/gen/android/.gradle/
+src-tauri/gen/android/local.properties
+src-tauri/gen/android/**/.cxx/
+.idea/
+
+# Logs and OS/editor files
+logs/
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+*.local
+.vscode/*
+!.vscode/extensions.json
+*.suo
+*.sln
+*.sw?
