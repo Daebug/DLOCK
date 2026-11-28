@@ -27,3 +27,5 @@ zeroizing-alloc = "0.1"
 tauri-plugin-clipboard-manager = "2"
 # QR pictures arrive as base64 text: Android's IPC can't carry raw bytes (see DECISIONS.md).
 base64 = "0.22"
+# File dialog for choosing the CSV to import, used from Rust only (no UI permission).
+tauri-plugin-dialog = "2"

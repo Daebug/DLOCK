@@ -230,6 +230,15 @@ impl OtpSettings {
         }
     }
 
+    /// Whether both give the same codes: same secret, algorithm, digits and period (the issuer and
+    /// account names may differ).
+    pub fn same_codes(&self, other: &Self) -> bool {
+        self.secret.as_bytes() == other.secret.as_bytes()
+            && self.algorithm == other.algorithm
+            && self.digits == other.digits
+            && self.period == other.period
+    }
+
     /// The code for a Unix time in seconds.
     pub fn code_at(&self, unix_seconds: u64) -> OtpCode {
         // `build_noncompliant` skips totp-rs's 128-bit minimum: many sites still hand out 80-bit

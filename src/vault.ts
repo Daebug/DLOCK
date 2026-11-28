@@ -161,3 +161,102 @@ export type CopyableField = "username" | "password" | "otp";
 export function copyField(id: string, field: CopyableField): Promise<number> {
   return invoke<number>("copy_field", { id, field });
 }
+
+/** The DLOCK field a CSV column goes into. */
+export type ImportField = "title" | "url" | "username" | "password" | "notes" | "otp" | "ignore";
+
+/** One CSV column in the import preview. */
+export interface ImportColumn {
+  header: string;
+  field: ImportField;
+  /** Whether DLOCK knows the header name (unknown columns start as "ignore"). */
+  recognized: boolean;
+}
+
+/** What happens to a CSV row: imported (new or similar to an entry) or skipped. */
+export type ImportRowStatus = "new" | "duplicate" | "similar" | "empty";
+
+/** One CSV row in the preview; never contains the password, notes or 2FA secret. */
+export interface ImportPreviewRow {
+  line: number;
+  title: string;
+  username: string;
+  url: string;
+  hasPassword: boolean;
+  hasNotes: boolean;
+  hasOtp: boolean;
+  /** Why the row's 2FA can't be read (it's then imported without 2FA). */
+  otpError: string | null;
+  status: ImportRowStatus;
+}
+
+export interface ImportPreview {
+  columns: ImportColumn[];
+  /** Why the column choices can't be imported yet; `rows` is empty then. */
+  problem: string | null;
+  rows: ImportPreviewRow[];
+}
+
+export interface ChosenImportFile {
+  fileName: string;
+  preview: ImportPreview;
+}
+
+/** An imported entry the result points out. */
+export interface ImportedEntry {
+  id: string;
+  line: number;
+  title: string;
+  otpError: string | null;
+}
+
+export interface ImportResult {
+  imported: number;
+  withOtp: number;
+  duplicates: number;
+  empty: number;
+  /** Imported without 2FA because their 2FA column couldn't be read. */
+  unreadableOtp: ImportedEntry[];
+  /** Same website and username as another entry, but a different password or 2FA. */
+  similar: ImportedEntry[];
+}
+
+/**
+ * Opens the system file dialog; Rust reads the chosen CSV (its contents never reach the UI) and
+ * returns the preview. Resolves to null if the dialog was closed.
+ */
+export function chooseImportFile(): Promise<ChosenImportFile | null> {
+  return invoke<ChosenImportFile | null>("choose_import_file");
+}
+
+/** The preview again with the user's column choices (one field per column). */
+export function previewImport(mapping: ImportField[]): Promise<ImportPreview> {
+  return invoke<ImportPreview>("preview_import", { mapping });
+}
+
+/** Imports the chosen CSV with these column choices and saves the vault once. */
+export function runImport(mapping: ImportField[]): Promise<ImportResult> {
+  return invoke<ImportResult>("run_import", { mapping });
+}
+
+/** Forgets the chosen CSV without importing. */
+export function cancelImport(): Promise<void> {
+  return invoke("cancel_import");
+}
+
+/** An imported CSV that still exists (it holds passwords unencrypted). */
+export interface LeftoverCsv {
+  path: string;
+  /** In a OneDrive folder, so a copy may also be in the cloud. */
+  inOneDrive: boolean;
+}
+
+/** The last imported CSV if it's still there; works while locked. */
+export function importLeftover(): Promise<LeftoverCsv | null> {
+  return invoke<LeftoverCsv | null>("import_leftover");
+}
+
+/** Overwrites the last imported CSV with zeros and deletes it (only that file; no path is sent). */
+export function deleteImportFile(): Promise<void> {
+  return invoke("delete_import_file");
+}

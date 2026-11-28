@@ -306,7 +306,7 @@ fn value_for(entry: &Entry, name: &str, text: &str) -> Value<String> {
 }
 
 /// Entries outside the Recycle Bin (and its sub-groups), in no particular order.
-fn live_entries(db: &Database) -> impl Iterator<Item = EntryRef<'_>> {
+pub(crate) fn live_entries(db: &Database) -> impl Iterator<Item = EntryRef<'_>> {
     let bin = db.recycle_bin().map(|group| group.id());
     db.iter_all_entries()
         .filter(move |entry| bin.is_none_or(|bin| !is_inside(db, entry, bin)))

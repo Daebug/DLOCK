@@ -4,11 +4,26 @@ import { Section, SortOrder } from "./entries";
 import { EntryDetails } from "./EntryDetails";
 import { EntryForm } from "./EntryForm";
 import { EntryList } from "./EntryList";
+import { ImportScreen } from "./ImportScreen";
+import { LeftoverCsvWarning } from "./LeftoverCsvWarning";
 import { checkNewPassword } from "./passwordCheck";
-import { createVault, getVaultStatus, lockVault, unlockVault, VaultStatus } from "./vault";
+import { isAndroid } from "./platform";
+import {
+  createVault,
+  getVaultStatus,
+  importLeftover,
+  LeftoverCsv,
+  lockVault,
+  unlockVault,
+  VaultStatus,
+} from "./vault";
 
 /** Which screen of the unlocked vault is shown. A form with `id: null` adds a new entry. */
-type View = { kind: "list" } | { kind: "details"; id: string } | { kind: "form"; id: string | null };
+type View =
+  | { kind: "list" }
+  | { kind: "details"; id: string }
+  | { kind: "form"; id: string | null }
+  | { kind: "import" };
 
 const LIST: View = { kind: "list" };
 
@@ -23,9 +38,16 @@ function App() {
   const [section, setSection] = useState<Section>("all");
   const [query, setQuery] = useState("");
   const [sortOrder, setSortOrder] = useState<SortOrder>("title");
+  const [leftoverCsv, setLeftoverCsv] = useState<LeftoverCsv | null>(null);
+
+  /** Checks whether an imported CSV is still on disk (on launch and after importing/deleting). */
+  function checkLeftoverCsv() {
+    importLeftover().then(setLeftoverCsv, (err) => setError(String(err)));
+  }
 
   useEffect(() => {
     getVaultStatus().then(setStatus, (err) => setError(String(err)));
+    checkLeftoverCsv();
   }, []);
 
   /** Runs a vault command, then refreshes the status. Typed passwords are always cleared. */
@@ -82,10 +104,22 @@ function App() {
   return (
     <main className={status.unlocked ? "container unlocked" : "container"}>
       <h1>DLOCK</h1>
+      {leftoverCsv && <LeftoverCsvWarning leftover={leftoverCsv} onDeleted={checkLeftoverCsv} />}
 
       {status.unlocked ? (
         <div className="vault-view">
           <div className="toolbar">
+            {/* Import reads a file by path, which Android's file picker doesn't give (see import.rs). */}
+            {view.kind === "list" && !isAndroid && (
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => setView({ kind: "import" })}
+                disabled={busy}
+              >
+                Import…
+              </button>
+            )}
             {view.kind === "list" && (
               <button
                 type="button"
@@ -126,6 +160,13 @@ function App() {
               id={view.id}
               onSaved={(id) => setView({ kind: "details", id })}
               onCancel={() => setView(view.id === null ? LIST : { kind: "details", id: view.id })}
+            />
+          )}
+          {view.kind === "import" && (
+            <ImportScreen
+              onClose={() => setView(LIST)}
+              onOpenEntry={(id) => setView({ kind: "details", id })}
+              onImported={checkLeftoverCsv}
             />
           )}
         </div>

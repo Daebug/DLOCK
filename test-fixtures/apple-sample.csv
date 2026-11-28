@@ -1,0 +1,6 @@
+Title,URL,Username,Password,Notes,OTPAuth
+example.com (test@example.com),https://example.com/,test@example.com,Test123!,,
+"Shop, Inc.",https://shop.example.com/login,test@example.com,"Test,123!""","Line one
+Line two",otpauth://totp/Shop:test@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Shop
+Café ✓,https://cafe.example.org/,tést@example.com,Pässwörd123!,Notes 日本語,
+Broken 2FA,https://broken.example.com/,test@example.com,Test123!,,otpauth://hotp/Broken?secret=JBSWY3DPEHPK3PXP&counter=1

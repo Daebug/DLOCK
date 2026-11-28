@@ -18,6 +18,12 @@ fn main() {
             "generate_password",
             "copy_field",
             "decode_qr_image",
+            "choose_import_file",
+            "preview_import",
+            "run_import",
+            "cancel_import",
+            "import_leftover",
+            "delete_import_file",
         ]),
     ))
     .expect("failed to run tauri-build");

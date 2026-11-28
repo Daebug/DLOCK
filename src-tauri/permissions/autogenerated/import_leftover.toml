@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-import-leftover"
+description = "Enables the import_leftover command without any pre-configured scope."
+commands.allow = ["import_leftover"]
+
+[[permission]]
+identifier = "deny-import-leftover"
+description = "Denies the import_leftover command without any pre-configured scope."
+commands.deny = ["import_leftover"]

@@ -309,3 +309,18 @@ fn save_and_reopen(db: &mut Database) -> Database {
     vault::save(db, &mut bytes, PASSWORD).expect("save");
     vault::open(&mut &bytes[..], PASSWORD).expect("reopen")
 }
+
+#[test]
+fn same_codes_ignores_names_but_not_settings() {
+    let base = parse("otpauth://totp/Example:test@example.com?secret=JBSWY3DPEHPK3PXP");
+    let renamed = parse("otpauth://totp/Other?secret=jbsw%20y3dp%20ehpk%203pxp&issuer=Other");
+    assert!(base.same_codes(&renamed));
+    for other in [
+        "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQ",
+        "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&algorithm=SHA256",
+        "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&digits=8",
+        "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&period=60",
+    ] {
+        assert!(!base.same_codes(&parse(other)), "{other}");
+    }
+}

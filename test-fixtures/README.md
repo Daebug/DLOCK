@@ -35,3 +35,11 @@ without losing data.
 7. New entry **Delete me**, then delete it (it moves to the Recycle Bin).
 8. Optional: give one entry a custom icon (Icon → custom icon → add any small PNG).
 9. Save (Ctrl+S) and close the database.
+
+## `apple-sample.csv`
+
+A fake Apple Passwords export in the Mac layout (`Title,URL,Username,Password,Notes,OTPAuth`),
+written by hand, used by `crates/dlock-core/tests/import.rs`. It covers a quoted title with a
+comma, a quoted password with a comma and a `""` quote, notes spanning two lines, unicode, an
+empty `OTPAuth`, a valid `otpauth://totp/` link and an unsupported `otpauth://hotp/` link. All
+passwords and keys are fake (`Test123!`, `JBSWY3DPEHPK3PXP`).

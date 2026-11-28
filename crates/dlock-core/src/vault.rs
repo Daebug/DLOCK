@@ -10,6 +10,7 @@ use keepass::db::{DatabaseSaveError, EntryId, Times};
 use keepass::error::{DatabaseKeyError, DatabaseOpenError};
 use keepass::{Database, DatabaseKey};
 
+use crate::import::ImportError;
 use crate::totp::OtpError;
 
 /// KDBX 4.1 — the only version the keepass crate can write.
@@ -81,6 +82,9 @@ pub enum VaultError {
 
     #[error("two-factor code: {0}")]
     Otp(#[from] OtpError),
+
+    #[error("import: {0}")]
+    Import(#[from] ImportError),
 }
 
 /// A new, empty vault: KDBX 4.1, AES-256, Argon2id, recycle bin enabled.

@@ -6,6 +6,8 @@ edition = "2024"
 publish = false
 
 [dependencies]
+# Reads password-manager CSV exports (quoted fields, commas and newlines in fields, BOM).
+csv = "1"
 # Reads QR-code pictures (PNG and JPEG only) for 2FA setup; already built for Tauri's icons.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 keepass = { version = "0.17", features = ["save_kdbx4"] }

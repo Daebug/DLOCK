@@ -16,12 +16,13 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
 use crate::clipboard;
+use crate::import::ImportState;
 
 /// The app's single vault session, shared by all commands.
 pub struct VaultState(pub Mutex<Session>);
 
 impl VaultState {
-    fn session(&self) -> Result<MutexGuard<'_, Session>, String> {
+    pub(crate) fn session(&self) -> Result<MutexGuard<'_, Session>, String> {
         self.0.lock().map_err(|_| "internal error: vault state is unavailable".to_string())
     }
 }
@@ -58,10 +59,12 @@ pub async fn unlock_vault(app: AppHandle, password: String) -> Result<(), String
     run_blocking(app, move |session| session.unlock(SecretString::from(password))).await
 }
 
-/// Locks the vault and clears the clipboard if it still holds something DLOCK copied.
+/// Locks the vault, forgets a CSV chosen for import, and clears the clipboard if it still holds
+/// something DLOCK copied.
 #[tauri::command]
 pub async fn lock_vault(app: AppHandle, state: State<'_, VaultState>) -> Result<(), String> {
     state.session()?.lock();
+    app.state::<ImportState>().clear();
     clipboard::clear_copy(&app, None);
     Ok(())
 }

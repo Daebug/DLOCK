@@ -2,6 +2,7 @@
 
 pub mod entries;
 pub mod generator;
+pub mod import;
 pub mod qr;
 pub mod session;
 pub mod totp;

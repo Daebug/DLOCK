@@ -19,6 +19,12 @@
     "allow-delete-entry",
     "allow-generate-password",
     "allow-copy-field",
-    "allow-decode-qr-image"
+    "allow-decode-qr-image",
+    "allow-choose-import-file",
+    "allow-preview-import",
+    "allow-run-import",
+    "allow-cancel-import",
+    "allow-import-leftover",
+    "allow-delete-import-file"
   ]
 }
