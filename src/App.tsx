@@ -1,7 +1,16 @@
 import { FormEvent, useEffect, useState } from "react";
 import "./App.css";
+import { SortOrder } from "./entries";
+import { EntryDetails } from "./EntryDetails";
+import { EntryForm } from "./EntryForm";
+import { EntryList } from "./EntryList";
 import { checkNewPassword } from "./passwordCheck";
 import { createVault, getVaultStatus, lockVault, unlockVault, VaultStatus } from "./vault";
+
+/** Which screen of the unlocked vault is shown. A form with `id: null` adds a new entry. */
+type View = { kind: "list" } | { kind: "details"; id: string } | { kind: "form"; id: string | null };
+
+const LIST: View = { kind: "list" };
 
 function App() {
   const [status, setStatus] = useState<VaultStatus | null>(null);
@@ -9,6 +18,10 @@ function App() {
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [view, setView] = useState<View>(LIST);
+  // Kept here, not in the list, so they survive opening an entry and going back.
+  const [query, setQuery] = useState("");
+  const [sortOrder, setSortOrder] = useState<SortOrder>("title");
 
   useEffect(() => {
     getVaultStatus().then(setStatus, (err) => setError(String(err)));
@@ -47,6 +60,14 @@ function App() {
     void run(() => unlockVault(password));
   }
 
+  /** Closing the open entry or form first also drops any revealed password. */
+  function handleLock() {
+    setView(LIST);
+    setQuery("");
+    setSortOrder("title");
+    void run(lockVault);
+  }
+
   if (status === null) {
     return (
       <main className="container">
@@ -57,15 +78,52 @@ function App() {
   }
 
   return (
-    <main className="container">
+    <main className={status.unlocked ? "container unlocked" : "container"}>
       <h1>DLOCK</h1>
 
       {status.unlocked ? (
-        <div className="vault-form">
-          <p>Vault unlocked.</p>
-          <button type="button" onClick={() => void run(lockVault)} disabled={busy}>
-            {busy ? "Working…" : "Lock"}
-          </button>
+        <div className="vault-view">
+          <div className="toolbar">
+            {view.kind === "list" && (
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => setView({ kind: "form", id: null })}
+                disabled={busy}
+              >
+                + New
+              </button>
+            )}
+            <button type="button" className="primary-button" onClick={handleLock} disabled={busy}>
+              {busy ? "Working…" : "Lock"}
+            </button>
+          </div>
+          {view.kind === "list" && (
+            <EntryList
+              query={query}
+              onQueryChange={setQuery}
+              sortOrder={sortOrder}
+              onSortOrderChange={setSortOrder}
+              onSelect={(id) => setView({ kind: "details", id })}
+            />
+          )}
+          {view.kind === "details" && (
+            <EntryDetails
+              key={view.id}
+              id={view.id}
+              onBack={() => setView(LIST)}
+              onEdit={() => setView({ kind: "form", id: view.id })}
+              onDeleted={() => setView(LIST)}
+            />
+          )}
+          {view.kind === "form" && (
+            <EntryForm
+              key={view.id ?? "new"}
+              id={view.id}
+              onSaved={(id) => setView({ kind: "details", id })}
+              onCancel={() => setView(view.id === null ? LIST : { kind: "details", id: view.id })}
+            />
+          )}
         </div>
       ) : (
         <form className="vault-form" onSubmit={status.exists ? handleUnlock : handleCreate}>

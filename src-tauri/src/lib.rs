@@ -1,10 +1,12 @@
+mod clipboard;
 mod commands;
 
 use std::sync::Mutex;
 
+use clipboard::ClipboardState;
 use commands::VaultState;
 use dlock_core::session::Session;
-use tauri::Manager;
+use tauri::{Manager, RunEvent};
 use zeroizing_alloc::ZeroAlloc;
 
 /// Overwrites every block of heap memory with zeros when it is freed, so decrypted vault data and
@@ -19,10 +21,12 @@ const VAULT_FILE_NAME: &str = "vault.kdbx";
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             app.manage(VaultState(Mutex::new(Session::locked(dir.join(VAULT_FILE_NAME)))));
+            app.manage(ClipboardState::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -30,7 +34,20 @@ pub fn run() {
             commands::create_vault,
             commands::unlock_vault,
             commands::lock_vault,
+            commands::list_entries,
+            commands::get_entry,
+            commands::reveal_password,
+            commands::create_entry,
+            commands::update_entry,
+            commands::delete_entry,
+            commands::generate_password,
+            commands::copy_field,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                clipboard::clear_copy(app, None);
+            }
+        });
 }

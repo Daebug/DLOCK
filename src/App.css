@@ -25,6 +25,10 @@ body {
   box-sizing: border-box;
 }
 
+.container.unlocked {
+  justify-content: flex-start;
+}
+
 .vault-form {
   display: flex;
   flex-direction: column;
@@ -46,23 +50,310 @@ body {
 }
 
 .field input,
-.vault-form button {
+.field textarea,
+.search-input,
+.sort-select select,
+.vault-form button,
+.primary-button,
+.secondary-button,
+.danger-button {
   font: inherit;
   padding: 10px 12px;
   border-radius: 8px;
   border: 1px solid #c7c7cc;
 }
 
-.vault-form button {
+.vault-form button,
+.primary-button,
+.secondary-button,
+.danger-button {
   border: none;
   background-color: #007aff;
   color: #ffffff;
   cursor: pointer;
 }
 
-.vault-form button:disabled {
+.secondary-button {
+  background-color: #e5e5ea;
+  color: inherit;
+}
+
+.danger-button {
+  background-color: #ff3b30;
+}
+
+.vault-form button:disabled,
+.primary-button:disabled,
+.secondary-button:disabled,
+.danger-button:disabled,
+.link-button:disabled {
   opacity: 0.6;
   cursor: default;
+}
+
+.vault-view {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 480px;
+}
+
+.toolbar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.entry-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.entry-form h2 {
+  margin: 0;
+  font-size: 1.3rem;
+}
+
+.field textarea {
+  resize: vertical;
+}
+
+.password-input {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.password-input input {
+  flex: 1;
+  min-width: 0;
+  font-family: ui-monospace, Consolas, monospace;
+}
+
+.generate-link {
+  align-self: flex-start;
+  font-size: 0.9rem;
+}
+
+.generator {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background-color: #ffffff;
+}
+
+.segmented {
+  display: flex;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid #c7c7cc;
+}
+
+.segmented button {
+  flex: 1;
+  padding: 8px;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.segmented button.selected {
+  background-color: #007aff;
+  color: #ffffff;
+}
+
+.slider,
+.checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+}
+
+.slider input {
+  flex: 1;
+}
+
+.generated {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background-color: #f2f2f7;
+  overflow-wrap: anywhere;
+}
+
+.form-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.confirm-box {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background-color: #ffffff;
+}
+
+.confirm-box p {
+  margin: 0 0 8px;
+}
+
+.list-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.search-input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.sort-select {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9rem;
+}
+
+.sort-select select {
+  background-color: #ffffff;
+  color: inherit;
+}
+
+.empty {
+  text-align: center;
+  opacity: 0.6;
+}
+
+.entry-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  background-color: #ffffff;
+}
+
+.entry-list li + li {
+  border-top: 1px solid #e5e5ea;
+}
+
+.entry-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 14px;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.entry-title,
+.entry-subtitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.entry-subtitle {
+  font-size: 0.85rem;
+  opacity: 0.6;
+}
+
+.link-button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: #007aff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.entry-details {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.entry-details > .link-button {
+  align-self: flex-start;
+}
+
+.entry-details h2 {
+  margin: 0;
+  font-size: 1.3rem;
+  overflow-wrap: anywhere;
+}
+
+.entry-details dl {
+  margin: 0;
+  border-radius: 10px;
+  background-color: #ffffff;
+}
+
+.detail-field {
+  padding: 10px 14px;
+}
+
+.detail-field + .detail-field {
+  border-top: 1px solid #e5e5ea;
+}
+
+.detail-field dt {
+  font-size: 0.8rem;
+  opacity: 0.6;
+}
+
+.detail-field dd {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.value-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.value-row > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.value-actions {
+  display: flex;
+  gap: 14px;
+  flex-shrink: 0;
+}
+
+.notice {
+  margin: 0;
+  font-size: 0.9rem;
+  text-align: center;
+  opacity: 0.75;
+}
+
+.password {
+  font-family: ui-monospace, Consolas, monospace;
+}
+
+.notes {
+  white-space: pre-wrap;
 }
 
 .error {
@@ -80,7 +371,10 @@ body {
 }
 
 @media (prefers-color-scheme: dark) {
-  .field input {
+  .field input,
+  .field textarea,
+  .search-input,
+  .sort-select select {
     background-color: #2c2c2e;
     color: #f2f2f7;
     border-color: #48484a;
@@ -88,5 +382,33 @@ body {
 
   .error {
     color: #ff6961;
+  }
+
+  .entry-list,
+  .entry-details dl,
+  .confirm-box,
+  .generator {
+    background-color: #2c2c2e;
+  }
+
+  .segmented {
+    border-color: #48484a;
+  }
+
+  .generated {
+    background-color: #1c1c1e;
+  }
+
+  .secondary-button {
+    background-color: #3a3a3c;
+  }
+
+  .entry-list li + li,
+  .detail-field + .detail-field {
+    border-top-color: #48484a;
+  }
+
+  .link-button {
+    color: #0a84ff;
   }
 }

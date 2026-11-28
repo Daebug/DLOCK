@@ -153,3 +153,56 @@ fn debug_output_hides_vault_contents() {
     assert!(!debug.contains("Saved Login"), "{debug}");
     assert!(!debug.contains(PASSWORD), "{debug}");
 }
+
+#[test]
+fn edit_saves_the_change() {
+    let mut session = session_with_saved_entry("edit");
+
+    let count = session
+        .edit(|db| {
+            add_entry(db, "Edited Login");
+            Ok(db.num_entries())
+        })
+        .expect("edit");
+
+    assert_eq!(count, 2);
+    let on_disk = vault_file::open(session.path(), PASSWORD).expect("open vault file");
+    assert_eq!(titles(&on_disk), ["Edited Login", "Saved Login"]);
+}
+
+#[test]
+fn failed_edit_save_restores_the_vault_in_memory() {
+    let mut session = session_with_saved_entry("edit_save_fails");
+    // A folder where the temp file should go makes the save fail.
+    fs::create_dir(session.path().with_extension("kdbx.tmp")).expect("block temp file");
+
+    let result = session.edit(|db| {
+        add_entry(db, "Never Saved");
+        Ok(())
+    });
+
+    assert!(matches!(result, Err(VaultError::Io(_))), "got {result:?}");
+    assert_eq!(titles(session.vault().expect("unlocked")), ["Saved Login"]);
+}
+
+#[test]
+fn failed_change_is_not_saved_and_is_undone() {
+    let mut session = session_with_saved_entry("edit_change_fails");
+    let before = fs::read(session.path()).expect("read vault");
+
+    let result: Result<(), VaultError> = session.edit(|db| {
+        add_entry(db, "Half Done");
+        Err(VaultError::EntryNotFound)
+    });
+
+    assert!(matches!(result, Err(VaultError::EntryNotFound)), "got {result:?}");
+    assert_eq!(titles(session.vault().expect("unlocked")), ["Saved Login"]);
+    assert_eq!(fs::read(session.path()).expect("read vault"), before);
+}
+
+#[test]
+fn locked_session_refuses_edit() {
+    let mut session = session_with_saved_entry("edit_locked");
+    session.lock();
+    assert!(matches!(session.edit(|_| Ok(())), Err(VaultError::Locked)));
+}

@@ -62,6 +62,12 @@ pub enum VaultError {
     #[error("a vault file already exists at this location")]
     AlreadyExists,
 
+    #[error("the entry doesn't exist")]
+    EntryNotFound,
+
+    #[error("the Recycle Bin is turned off for this vault, so DLOCK won't delete entries (turn it on in KeePassXC: Database → Database Settings → General)")]
+    RecycleBinDisabled,
+
     #[error("the entry or attachment doesn't exist")]
     AttachmentNotFound,
 

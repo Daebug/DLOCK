@@ -8,6 +8,14 @@
     "allow-vault-status",
     "allow-create-vault",
     "allow-unlock-vault",
-    "allow-lock-vault"
+    "allow-lock-vault",
+    "allow-list-entries",
+    "allow-get-entry",
+    "allow-reveal-password",
+    "allow-create-entry",
+    "allow-update-entry",
+    "allow-delete-entry",
+    "allow-generate-password",
+    "allow-copy-field"
   ]
 }

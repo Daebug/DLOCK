@@ -7,8 +7,12 @@ publish = false
 
 [dependencies]
 keepass = { version = "0.17", features = ["save_kdbx4"] }
+# Password generator: OS random source (`SysRng`); `unbiased` makes every choice exactly uniform.
+rand = { version = "0.10", features = ["unbiased"] }
 # Same Argon2 implementation keepass uses internally; needed for `argon2::Version` (not re-exported by keepass).
 rust-argon2 = "3"
 # Wipes the master password from memory when dropped; keepass already uses this version.
 secrecy = "0.10"
+# Turns entry views into JSON for the UI; keepass already uses this version.
+serde = { version = "1", features = ["derive"] }
 thiserror = "2"

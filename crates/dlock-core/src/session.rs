@@ -78,6 +78,24 @@ impl Session {
         self.unlocked.as_mut().map(|u| &mut u.db).ok_or(VaultError::Locked)
     }
 
+    /// Applies `change` to the vault and safely saves it. If the change or the save fails, the vault
+    /// in memory is put back as it was, so it always matches the file on disk.
+    pub fn edit<R>(
+        &mut self,
+        change: impl FnOnce(&mut Database) -> Result<R, VaultError>,
+    ) -> Result<R, VaultError> {
+        let unlocked = self.unlocked.as_mut().ok_or(VaultError::Locked)?;
+        let before = unlocked.db.clone();
+        let result = change(&mut unlocked.db).and_then(|value| {
+            vault_file::save(&mut unlocked.db, &self.path, unlocked.password.expose_secret(), DEFAULT_BACKUPS)?;
+            Ok(value)
+        });
+        if result.is_err() {
+            unlocked.db = before;
+        }
+        result
+    }
+
     /// Safely saves the vault to its file, keeping backups (see [`vault_file::save`]).
     pub fn save(&mut self) -> Result<(), VaultError> {
         let unlocked = self.unlocked.as_mut().ok_or(VaultError::Locked)?;

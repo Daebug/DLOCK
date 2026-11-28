@@ -1,0 +1,191 @@
+import { ReactNode, useEffect, useState } from "react";
+import { displayTitle } from "./entries";
+import { copyField, deleteEntry, EntryDetails as Details, getEntry, revealPassword } from "./vault";
+
+/** How long the "Copied" message stays. */
+const NOTICE_MS = 4000;
+
+interface EntryDetailsProps {
+  id: string;
+  onBack: () => void;
+  onEdit: () => void;
+  onDeleted: () => void;
+}
+
+/**
+ * One entry's fields. The password is fetched only when the user taps Show, and is dropped from
+ * state on Hide or when this screen closes (Back or Lock). Copying happens in Rust, so copying
+ * never loads the password here.
+ */
+export function EntryDetails({ id, onBack, onEdit, onDeleted }: EntryDetailsProps) {
+  const [details, setDetails] = useState<Details | null>(null);
+  const [password, setPassword] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [revealing, setRevealing] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    getEntry(id).then(
+      (loaded) => active && setDetails(loaded),
+      (err) => active && setError(String(err)),
+    );
+    return () => {
+      active = false;
+    };
+  }, [id]);
+
+  useEffect(() => {
+    if (notice === null) {
+      return;
+    }
+    const timer = setTimeout(() => setNotice(null), NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  async function handleCopy(field: "username" | "password") {
+    setError(null);
+    try {
+      const seconds = await copyField(id, field);
+      setNotice(`${field === "username" ? "Username" : "Password"} copied. The clipboard clears in ${seconds} s.`);
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  async function handleShow() {
+    setRevealing(true);
+    setError(null);
+    try {
+      setPassword(await revealPassword(id));
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setRevealing(false);
+    }
+  }
+
+  async function handleDelete() {
+    setDeleting(true);
+    setError(null);
+    try {
+      await deleteEntry(id);
+      onDeleted();
+    } catch (err) {
+      setError(String(err));
+      setDeleting(false);
+      setConfirmingDelete(false);
+    }
+  }
+
+  return (
+    <div className="entry-details">
+      <button type="button" className="link-button" onClick={onBack}>
+        ‹ All entries
+      </button>
+
+      {details === null ? (
+        !error && <p>Loading…</p>
+      ) : (
+        <>
+          <h2>{displayTitle(details)}</h2>
+          <dl>
+            {details.username && (
+              <Field label="Username">
+                <span className="value-row">
+                  <span>{details.username}</span>
+                  <button type="button" className="link-button" onClick={() => void handleCopy("username")}>
+                    Copy
+                  </button>
+                </span>
+              </Field>
+            )}
+            {details.hasPassword && (
+              <Field label="Password">
+                <span className="value-row">
+                  <span className="password">{password ?? "••••••••"}</span>
+                  <span className="value-actions">
+                    <button
+                      type="button"
+                      className="link-button"
+                      onClick={password === null ? () => void handleShow() : () => setPassword(null)}
+                      disabled={revealing}
+                    >
+                      {password === null ? "Show" : "Hide"}
+                    </button>
+                    <button type="button" className="link-button" onClick={() => void handleCopy("password")}>
+                      Copy
+                    </button>
+                  </span>
+                </span>
+              </Field>
+            )}
+            {details.url && <Field label="Website">{details.url}</Field>}
+            {details.tags.length > 0 && <Field label="Tags">{details.tags.join(", ")}</Field>}
+            {details.notes && (
+              <Field label="Notes">
+                <span className="notes">{details.notes}</span>
+              </Field>
+            )}
+          </dl>
+
+          {notice && (
+            <p className="notice" role="status">
+              {notice}
+            </p>
+          )}
+
+          {confirmingDelete ? (
+            <div className="confirm-box" role="alertdialog" aria-label="Delete entry">
+              <p>Move this entry to Recently Deleted?</p>
+              <div className="form-buttons">
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => setConfirmingDelete(false)}
+                  disabled={deleting}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="danger-button"
+                  onClick={() => void handleDelete()}
+                  disabled={deleting}
+                >
+                  {deleting ? "Deleting…" : "Delete"}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="form-buttons">
+              <button type="button" className="danger-button" onClick={() => setConfirmingDelete(true)}>
+                Delete
+              </button>
+              <button type="button" className="primary-button" onClick={onEdit}>
+                Edit
+              </button>
+            </div>
+          )}
+        </>
+      )}
+
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="detail-field">
+      <dt>{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
