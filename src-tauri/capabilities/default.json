@@ -12,10 +12,13 @@
     "allow-list-entries",
     "allow-get-entry",
     "allow-reveal-password",
+    "allow-get-otp-code",
+    "allow-list-otp-codes",
     "allow-create-entry",
     "allow-update-entry",
     "allow-delete-entry",
     "allow-generate-password",
-    "allow-copy-field"
+    "allow-copy-field",
+    "allow-decode-qr-image"
   ]
 }

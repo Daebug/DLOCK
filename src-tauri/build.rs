@@ -10,11 +10,14 @@ fn main() {
             "list_entries",
             "get_entry",
             "reveal_password",
+            "get_otp_code",
+            "list_otp_codes",
             "create_entry",
             "update_entry",
             "delete_entry",
             "generate_password",
             "copy_field",
+            "decode_qr_image",
         ]),
     ))
     .expect("failed to run tauri-build");

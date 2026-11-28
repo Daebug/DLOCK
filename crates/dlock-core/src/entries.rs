@@ -1,5 +1,6 @@
 //! Vault entries as the UI sees and changes them. Passwords are never part of the views; the UI
-//! asks for one with [`entry_password`] only when the user chooses to reveal it.
+//! asks for one with [`entry_password`] only when the user chooses to reveal it. 2FA secrets never
+//! leave the vault at all: the UI gets [`OtpInfo`] and the current codes.
 //!
 //! The change functions only change the vault in memory; save with [`crate::session::Session::edit`].
 
@@ -7,6 +8,7 @@ use keepass::Database;
 use keepass::db::{Entry, EntryRef, GroupId, Times, Value, fields};
 use serde::{Deserialize, Serialize};
 
+use crate::totp::{self, OtpCode, OtpInfo, OtpSettings};
 use crate::vault::VaultError;
 
 /// What the entry list shows for one entry.
@@ -23,6 +25,8 @@ pub struct EntrySummary {
     /// `None` if the vault doesn't record it.
     pub created: Option<i64>,
     pub modified: Option<i64>,
+    /// Whether the entry has 2FA (shown in the Codes view).
+    pub has_otp: bool,
 }
 
 /// What the entry details screen shows. Has no password, only whether one is set.
@@ -36,6 +40,19 @@ pub struct EntryDetails {
     pub notes: String,
     pub tags: Vec<String>,
     pub has_password: bool,
+    /// The entry's 2FA settings (no secret), if it has readable 2FA.
+    pub otp: Option<OtpInfo>,
+    /// Why the entry's 2FA can't be shown, if its `otp` field is unreadable.
+    pub otp_error: Option<String>,
+}
+
+/// One row of the Codes view: the current code, or why there is none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OtpCodeRow {
+    pub id: String,
+    pub code: Option<OtpCode>,
+    pub error: Option<String>,
 }
 
 /// What the UI sends to create or change an entry. No `Debug`, so the password can't be printed.
@@ -49,6 +66,57 @@ pub struct EntryInput {
     pub url: String,
     pub notes: String,
     pub tags: Vec<String>,
+    pub otp: OtpChange,
+}
+
+/// What to do with an entry's 2FA. No `Debug`, so a setup key can't be printed.
+#[derive(Clone, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum OtpChange {
+    Keep,
+    Remove,
+    /// A key typed by hand; it gets the standard settings, the entry's title as issuer and its
+    /// username as account.
+    SetupKey { key: String },
+    /// An `otpauth://` link (pasted or read from a QR code), kept with its own names and settings.
+    Link { link: String },
+}
+
+/// An [`OtpChange`] checked and parsed, ready to apply.
+enum OtpUpdate {
+    Keep,
+    Remove,
+    Set(OtpSettings),
+}
+
+impl OtpChange {
+    fn parse(&self, input: &EntryInput) -> Result<OtpUpdate, VaultError> {
+        Ok(match self {
+            Self::Keep => OtpUpdate::Keep,
+            Self::Remove => OtpUpdate::Remove,
+            Self::SetupKey { key } => OtpUpdate::Set(OtpSettings::from_setup_key(key, &input.title, &input.username)?),
+            Self::Link { link } => OtpUpdate::Set(OtpSettings::from_otpauth(link)?),
+        })
+    }
+}
+
+impl OtpUpdate {
+    /// Whether applying this would change the entry.
+    fn changes(&self, entry: &Entry) -> bool {
+        match self {
+            Self::Keep => false,
+            Self::Remove => totp::has_otp(entry),
+            Self::Set(settings) => entry.get(fields::OTP) != Some(settings.to_otpauth().as_str()),
+        }
+    }
+
+    fn apply(&self, entry: &mut Entry) {
+        match self {
+            Self::Keep => {}
+            Self::Remove => totp::remove_entry_otp(entry),
+            Self::Set(settings) => totp::set_entry_otp(entry, settings),
+        }
+    }
 }
 
 /// KeePass's built-in trash icon, which KeePassXC gives the Recycle Bin.
@@ -56,9 +124,7 @@ const TRASH_ICON: usize = 43;
 
 /// All entries outside the Recycle Bin, in no particular order.
 pub fn list_entries(db: &Database) -> Vec<EntrySummary> {
-    let bin = db.recycle_bin().map(|group| group.id());
-    db.iter_all_entries()
-        .filter(|entry| bin.is_none_or(|bin| !is_inside(db, entry, bin)))
+    live_entries(db)
         .map(|entry| EntrySummary {
             id: entry.id().to_string(),
             title: field(&entry, fields::TITLE),
@@ -67,6 +133,7 @@ pub fn list_entries(db: &Database) -> Vec<EntrySummary> {
             tags: entry.tags.clone(),
             created: entry.times.creation.map(|time| time.and_utc().timestamp_millis()),
             modified: entry.times.last_modification.map(|time| time.and_utc().timestamp_millis()),
+            has_otp: totp::has_otp(&entry),
         })
         .collect()
 }
@@ -74,6 +141,11 @@ pub fn list_entries(db: &Database) -> Vec<EntrySummary> {
 /// The details of the entry with this id (as given by [`list_entries`]).
 pub fn entry_details(db: &Database, id: &str) -> Result<EntryDetails, VaultError> {
     let entry = find(db, id)?;
+    let (otp, otp_error) = match totp::entry_otp(&entry) {
+        None => (None, None),
+        Some(Ok(settings)) => (Some(settings.info()), None),
+        Some(Err(err)) => (None, Some(err.to_string())),
+    };
     Ok(EntryDetails {
         id: entry.id().to_string(),
         title: field(&entry, fields::TITLE),
@@ -82,6 +154,8 @@ pub fn entry_details(db: &Database, id: &str) -> Result<EntryDetails, VaultError
         notes: field(&entry, fields::NOTES),
         tags: entry.tags.clone(),
         has_password: entry.get_password().is_some_and(|password| !password.is_empty()),
+        otp,
+        otp_error,
     })
 }
 
@@ -90,8 +164,31 @@ pub fn entry_password(db: &Database, id: &str) -> Result<String, VaultError> {
     Ok(field(&find(db, id)?, fields::PASSWORD))
 }
 
-/// Adds a new entry to the vault's root group and returns its id.
-pub fn create_entry(db: &mut Database, input: &EntryInput) -> String {
+/// The entry's 2FA code at `unix_seconds` (see [`totp::unix_now`]).
+pub fn otp_code(db: &Database, id: &str, unix_seconds: u64) -> Result<OtpCode, VaultError> {
+    let entry = find(db, id)?;
+    let settings = totp::entry_otp(&entry).ok_or(VaultError::NoOtp)??;
+    Ok(settings.code_at(unix_seconds))
+}
+
+/// The codes of every entry with 2FA outside the Recycle Bin, at `unix_seconds`.
+pub fn list_otp_codes(db: &Database, unix_seconds: u64) -> Vec<OtpCodeRow> {
+    live_entries(db)
+        .filter_map(|entry| {
+            let result = totp::entry_otp(&entry)?;
+            let (code, error) = match result {
+                Ok(settings) => (Some(settings.code_at(unix_seconds)), None),
+                Err(err) => (None, Some(err.to_string())),
+            };
+            Some(OtpCodeRow { id: entry.id().to_string(), code, error })
+        })
+        .collect()
+}
+
+/// Adds a new entry to the vault's root group and returns its id. An invalid 2FA key or link is an
+/// error, and the vault is left unchanged.
+pub fn create_entry(db: &mut Database, input: &EntryInput) -> Result<String, VaultError> {
+    let otp = input.otp.parse(input)?;
     let mut root = db.root_mut();
     let mut entry = root.add_entry();
     for (name, text) in input_fields(input) {
@@ -102,13 +199,16 @@ pub fn create_entry(db: &mut Database, input: &EntryInput) -> String {
         entry.set_protected(fields::PASSWORD, "");
     }
     entry.tags = input.tags.clone();
-    entry.id().to_string()
+    otp.apply(&mut entry);
+    Ok(entry.id().to_string())
 }
 
-/// Changes an entry's standard fields and tags. The previous version goes into the entry's
+/// Changes an entry's standard fields, tags and 2FA. The previous version goes into the entry's
 /// history (as in KeePassXC). Nothing changes, not even the history, if the input matches the
-/// entry. Other data (custom fields, attachments, TOTP, icon) is kept.
+/// entry. Other data (custom fields, attachments, icon) is kept. An invalid 2FA key or link is an
+/// error, and the entry is left unchanged.
 pub fn update_entry(db: &mut Database, id: &str, input: &EntryInput) -> Result<(), VaultError> {
+    let otp = input.otp.parse(input)?;
     let entry = find(db, id)?;
     let entry_id = entry.id();
     let changes: Vec<(&str, Value<String>)> = input_fields(input)
@@ -117,7 +217,8 @@ pub fn update_entry(db: &mut Database, id: &str, input: &EntryInput) -> Result<(
         .map(|(name, text)| (name, value_for(&entry, name, text)))
         .collect();
     let tags_changed = entry.tags != input.tags;
-    if changes.is_empty() && !tags_changed {
+    let otp_changed = otp.changes(&entry);
+    if changes.is_empty() && !tags_changed && !otp_changed {
         return Ok(());
     }
 
@@ -128,6 +229,9 @@ pub fn update_entry(db: &mut Database, id: &str, input: &EntryInput) -> Result<(
         }
         if tags_changed {
             entry.tags = input.tags.clone();
+        }
+        if otp_changed {
+            otp.apply(entry);
         }
         entry.times.last_modification = Some(Times::now());
     });
@@ -199,6 +303,13 @@ fn value_for(entry: &Entry, name: &str, text: &str) -> Value<String> {
     } else {
         Value::unprotected(text)
     }
+}
+
+/// Entries outside the Recycle Bin (and its sub-groups), in no particular order.
+fn live_entries(db: &Database) -> impl Iterator<Item = EntryRef<'_>> {
+    let bin = db.recycle_bin().map(|group| group.id());
+    db.iter_all_entries()
+        .filter(move |entry| bin.is_none_or(|bin| !is_inside(db, entry, bin)))
 }
 
 /// keepass doesn't expose a way to parse an id from text, so entries are compared by their id

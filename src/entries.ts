@@ -9,6 +9,24 @@ export const SORT_LABELS: Record<SortOrder, string> = {
   created: "Date created",
 };
 
+/** Which entries the list shows: all of them, or only those with 2FA (Apple's "Codes"). */
+export type Section = "all" | "codes";
+
+export const SECTION_LABELS: Record<Section, string> = {
+  all: "All",
+  codes: "Codes",
+};
+
+/** The entries that belong in a section. */
+export function filterSection<T extends EntrySummary>(entries: readonly T[], section: Section): T[] {
+  return section === "codes" ? entries.filter((entry) => entry.hasOtp) : [...entries];
+}
+
+/** The second line of a list row: the website when sorting by website, else the username. */
+export function entrySubtitle(entry: EntrySummary, order: SortOrder): string {
+  return order === "website" ? entry.url : entry.username;
+}
+
 /** Ignores case and accents, and orders numbers naturally ("2" before "10"). */
 const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
 

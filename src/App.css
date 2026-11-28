@@ -352,6 +352,80 @@ body {
   font-family: ui-monospace, Consolas, monospace;
 }
 
+.otp-code {
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.otp-countdown {
+  min-width: 3.5ch;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  opacity: 0.6;
+}
+
+.otp-countdown.ending {
+  color: #d70015;
+  opacity: 1;
+}
+
+.code-error {
+  font-size: 0.85rem;
+  color: #d70015;
+}
+
+.otp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 14px;
+}
+
+.otp-status {
+  overflow-wrap: anywhere;
+}
+
+.hint {
+  font-size: 0.8rem;
+  opacity: 0.6;
+}
+
+.code-row {
+  display: flex;
+  align-items: center;
+}
+
+.code-row .entry-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.code-cell {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-shrink: 0;
+  max-width: 50%;
+  padding-right: 14px;
+}
+
+.qr-scanner {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.qr-scanner video {
+  width: 100%;
+  max-height: 50vh;
+  border-radius: 10px;
+  background-color: #000000;
+  object-fit: cover;
+}
+
 .notes {
   white-space: pre-wrap;
 }
@@ -380,7 +454,9 @@ body {
     border-color: #48484a;
   }
 
-  .error {
+  .error,
+  .code-error,
+  .otp-countdown.ending {
     color: #ff6961;
   }
 

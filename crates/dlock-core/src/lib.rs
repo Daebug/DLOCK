@@ -2,7 +2,9 @@
 
 pub mod entries;
 pub mod generator;
+pub mod qr;
 pub mod session;
+pub mod totp;
 pub mod vault;
 pub mod vault_file;
 

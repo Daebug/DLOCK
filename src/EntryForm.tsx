@@ -7,8 +7,17 @@ import {
   toEntryInput,
   validateEntry,
 } from "./entryFormValues";
+import { OtpFormSection } from "./OtpFormSection";
 import { PasswordGenerator } from "./PasswordGenerator";
-import { createEntry, getEntry, revealPassword, updateEntry } from "./vault";
+import { createEntry, getEntry, OtpInfo, revealPassword, updateEntry } from "./vault";
+
+/** The entry's 2FA as saved, to show in the form (never its secret). */
+interface SavedOtp {
+  info: OtpInfo | null;
+  error: string | null;
+}
+
+const NO_OTP: SavedOtp = { info: null, error: null };
 
 interface EntryFormProps {
   /** The entry to edit, or null for a new entry. */
@@ -24,6 +33,7 @@ interface EntryFormProps {
 export function EntryForm({ id, onSaved, onCancel }: EntryFormProps) {
   const [initial, setInitial] = useState<EntryFormValues | null>(id === null ? emptyForm() : null);
   const [values, setValues] = useState<EntryFormValues | null>(initial);
+  const [savedOtp, setSavedOtp] = useState<SavedOtp>(NO_OTP);
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [revealing, setRevealing] = useState(false);
@@ -40,6 +50,7 @@ export function EntryForm({ id, onSaved, onCancel }: EntryFormProps) {
         if (active) {
           setInitial(formFromDetails(details));
           setValues(formFromDetails(details));
+          setSavedOtp({ info: details.otp, error: details.otpError });
         }
       },
       (err) => active && setError(String(err)),
@@ -181,6 +192,13 @@ export function EntryForm({ id, onSaved, onCancel }: EntryFormProps) {
         label="Tags (comma-separated)"
         value={values.tags}
         onChange={(tags) => update({ tags })}
+        disabled={busy}
+      />
+      <OtpFormSection
+        current={savedOtp.info}
+        currentError={savedOtp.error}
+        value={values.otp}
+        onChange={(otp) => update({ otp })}
         disabled={busy}
       />
 

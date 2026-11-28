@@ -10,6 +10,8 @@ use keepass::db::{DatabaseSaveError, EntryId, Times};
 use keepass::error::{DatabaseKeyError, DatabaseOpenError};
 use keepass::{Database, DatabaseKey};
 
+use crate::totp::OtpError;
+
 /// KDBX 4.1 — the only version the keepass crate can write.
 const KDBX4_MINOR_VERSION: u16 = 1;
 
@@ -73,6 +75,12 @@ pub enum VaultError {
 
     #[error("the attachment's file is still used by this entry's history, another entry or another name")]
     AttachmentInUse,
+
+    #[error("this entry has no two-factor code")]
+    NoOtp,
+
+    #[error("two-factor code: {0}")]
+    Otp(#[from] OtpError),
 }
 
 /// A new, empty vault: KDBX 4.1, AES-256, Argon2id, recycle bin enabled.

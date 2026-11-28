@@ -3,11 +3,15 @@
 
 use std::sync::{Mutex, MutexGuard};
 
-use dlock_core::entries::{self, EntryDetails, EntryInput, EntrySummary};
+use dlock_core::entries::{self, EntryDetails, EntryInput, EntrySummary, OtpCodeRow};
 use dlock_core::generator::{self, GeneratorOptions};
+use dlock_core::qr;
 use dlock_core::session::Session;
+use dlock_core::totp::{self, OtpCode};
 use dlock_core::vault::{KdfParams, VaultError};
 use dlock_core::SecretString;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
@@ -84,10 +88,27 @@ pub async fn reveal_password(state: State<'_, VaultState>, id: String) -> Result
     entries::entry_password(vault, &id).map_err(|err| err.to_string())
 }
 
+/// The entry's current 2FA code (never its secret).
+#[tauri::command]
+pub async fn get_otp_code(state: State<'_, VaultState>, id: String) -> Result<OtpCode, String> {
+    let now = totp::unix_now().map_err(|err| err.to_string())?;
+    let session = state.session()?;
+    let vault = session.vault().map_err(|err| err.to_string())?;
+    entries::otp_code(vault, &id, now).map_err(|err| err.to_string())
+}
+
+/// The current codes of all entries with 2FA, for the Codes view.
+#[tauri::command]
+pub async fn list_otp_codes(state: State<'_, VaultState>) -> Result<Vec<OtpCodeRow>, String> {
+    let now = totp::unix_now().map_err(|err| err.to_string())?;
+    let session = state.session()?;
+    Ok(entries::list_otp_codes(session.vault().map_err(|err| err.to_string())?, now))
+}
+
 /// Adds an entry and saves the vault; returns the new entry's id.
 #[tauri::command]
 pub async fn create_entry(app: AppHandle, entry: EntryInput) -> Result<String, String> {
-    run_blocking(app, move |session| session.edit(|db| Ok(entries::create_entry(db, &entry)))).await
+    run_blocking(app, move |session| session.edit(|db| entries::create_entry(db, &entry))).await
 }
 
 #[tauri::command]
@@ -112,10 +133,11 @@ pub async fn generate_password(options: GeneratorOptions) -> Result<String, Stri
 pub enum CopyField {
     Username,
     Password,
+    Otp,
 }
 
-/// Copies an entry's username or password to the clipboard (the password never passes through the
-/// UI) and returns after how many seconds DLOCK clears it.
+/// Copies an entry's username, password or current 2FA code to the clipboard (the password never
+/// passes through the UI) and returns after how many seconds DLOCK clears it.
 #[tauri::command]
 pub async fn copy_field(
     app: AppHandle,
@@ -129,11 +151,44 @@ pub async fn copy_field(
         match field {
             CopyField::Username => entries::entry_details(vault, &id).map(|details| details.username),
             CopyField::Password => entries::entry_password(vault, &id),
+            CopyField::Otp => totp::unix_now()
+                .map_err(Into::into)
+                .and_then(|now| entries::otp_code(vault, &id, now))
+                .map(|otp| otp.code),
         }
         .map_err(|err| err.to_string())?
     };
     clipboard::copy_secret(&app, text)?;
     Ok(clipboard::CLEAR_AFTER.as_secs())
+}
+
+/// Reads the 2FA link from a QR-code picture or camera frame (PNG or JPEG) sent as base64 text;
+/// `None` when it shows no QR code (the live scanner then tries the next frame). Doesn't touch
+/// the vault.
+#[tauri::command]
+pub async fn decode_qr_image(picture: String) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || read_qr(&picture))
+        .await
+        .map_err(|_| "internal error: the task stopped unexpectedly".to_string())?
+}
+
+fn read_qr(base64_text: &str) -> Result<Option<String>, String> {
+    match qr::decode_qr(&picture_bytes(base64_text)?) {
+        Ok(link) => Ok(Some(link)),
+        Err(qr::QrError::NoQrFound) => Ok(None),
+        Err(err) => Err(err.to_string()),
+    }
+}
+
+/// The picture's bytes from its base64 text. A text too long for an allowed picture is refused
+/// before decoding, so it isn't copied again.
+fn picture_bytes(base64_text: &str) -> Result<Vec<u8>, String> {
+    if base64_text.len() > qr::MAX_IMAGE_BYTES.div_ceil(3) * 4 {
+        return Err(qr::QrError::TooLarge.to_string());
+    }
+    BASE64
+        .decode(base64_text)
+        .map_err(|_| "internal error: the picture wasn't sent correctly".to_string())
 }
 
 /// Runs `work` on the session on a thread meant for slow, blocking work (Argon2 when unlocking or
@@ -150,4 +205,40 @@ where
     })
     .await
     .map_err(|_| "internal error: the task stopped unexpectedly".to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn picture_bytes_decodes_base64() {
+        assert_eq!(picture_bytes("iVBORw0KGgo=").unwrap(), b"\x89PNG\r\n\x1a\n");
+    }
+
+    #[test]
+    fn picture_bytes_refuses_bad_text() {
+        assert!(picture_bytes("not base64!").is_err());
+    }
+
+    #[test]
+    fn read_qr_reports_a_picture_without_qr_code_as_none() {
+        // An 8×8 white PNG.
+        let blank = "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAAAAADhZOFXAAAADklEQVR4nGP4DwUMlDEA98A/wbI0QbsAAAAASUVORK5CYII=";
+        assert_eq!(read_qr(blank), Ok(None));
+    }
+
+    #[test]
+    fn read_qr_reports_other_problems_as_errors() {
+        assert_eq!(read_qr("bm90IGEgcGljdHVyZQ=="), Err(qr::QrError::UnsupportedImage.to_string()));
+        assert!(read_qr("not base64!").is_err());
+    }
+
+    #[test]
+    fn picture_bytes_refuses_oversized_text_before_decoding() {
+        let largest = BASE64.encode(vec![0u8; qr::MAX_IMAGE_BYTES]);
+        assert_eq!(picture_bytes(&largest).unwrap().len(), qr::MAX_IMAGE_BYTES);
+        let too_long = "A".repeat(largest.len() + 4);
+        assert_eq!(picture_bytes(&too_long), Err(qr::QrError::TooLarge.to_string()));
+    }
 }

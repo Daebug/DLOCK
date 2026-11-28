@@ -13,3 +13,14 @@ strip = true
 # Argon2 key derivation is very slow without optimizations; keep it fast in dev builds and tests.
 [profile.dev.package.rust-argon2]
 opt-level = 3
+
+# Image decoding and QR detection (2FA setup from a picture) are also very slow without
+# optimizations: a phone photo takes seconds in a dev build.
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.rqrr]
+opt-level = 3

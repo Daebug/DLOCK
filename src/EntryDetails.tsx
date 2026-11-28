@@ -1,9 +1,21 @@
 import { ReactNode, useEffect, useState } from "react";
 import { displayTitle } from "./entries";
-import { copyField, deleteEntry, EntryDetails as Details, getEntry, revealPassword } from "./vault";
+import { useNotice } from "./useNotice";
+import {
+  CopyableField,
+  copyField,
+  deleteEntry,
+  EntryDetails as Details,
+  getEntry,
+  revealPassword,
+} from "./vault";
+import { VerificationCode } from "./VerificationCode";
 
-/** How long the "Copied" message stays. */
-const NOTICE_MS = 4000;
+const COPIED_LABELS: Record<CopyableField, string> = {
+  username: "Username",
+  password: "Password",
+  otp: "Code",
+};
 
 interface EntryDetailsProps {
   id: string;
@@ -24,7 +36,7 @@ export function EntryDetails({ id, onBack, onEdit, onDeleted }: EntryDetailsProp
   const [revealing, setRevealing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useNotice();
 
   useEffect(() => {
     let active = true;
@@ -37,19 +49,11 @@ export function EntryDetails({ id, onBack, onEdit, onDeleted }: EntryDetailsProp
     };
   }, [id]);
 
-  useEffect(() => {
-    if (notice === null) {
-      return;
-    }
-    const timer = setTimeout(() => setNotice(null), NOTICE_MS);
-    return () => clearTimeout(timer);
-  }, [notice]);
-
-  async function handleCopy(field: "username" | "password") {
+  async function handleCopy(field: CopyableField) {
     setError(null);
     try {
       const seconds = await copyField(id, field);
-      setNotice(`${field === "username" ? "Username" : "Password"} copied. The clipboard clears in ${seconds} s.`);
+      setNotice(`${COPIED_LABELS[field]} copied. The clipboard clears in ${seconds} s.`);
     } catch (err) {
       setError(String(err));
     }
@@ -120,6 +124,16 @@ export function EntryDetails({ id, onBack, onEdit, onDeleted }: EntryDetailsProp
                     </button>
                   </span>
                 </span>
+              </Field>
+            )}
+            {details.otp && (
+              <Field label="Verification code">
+                <VerificationCode id={id} onCopy={() => void handleCopy("otp")} />
+              </Field>
+            )}
+            {details.otpError && (
+              <Field label="Verification code">
+                <span className="code-error">Can't show the code: {details.otpError}</span>
               </Field>
             )}
             {details.url && <Field label="Website">{details.url}</Field>}

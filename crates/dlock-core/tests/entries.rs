@@ -4,9 +4,10 @@ mod common;
 
 use common::{fast_kdf, PASSWORD};
 use dlock_core::entries::{
-    create_entry, delete_entry, entry_details, entry_password, list_entries, update_entry, EntryInput,
-    EntrySummary,
+    create_entry, delete_entry, entry_details, entry_password, list_entries, list_otp_codes, otp_code, update_entry,
+    EntryInput, EntrySummary, OtpChange,
 };
+use dlock_core::totp::{Algorithm, OtpError, OtpSettings};
 use dlock_core::vault::{self, VaultError};
 use keepass::db::{fields, Entry, EntryRef, Icon, Times};
 use keepass::Database;
@@ -148,6 +149,91 @@ fn fixture_entries_have_times() {
     }
 }
 
+/// The fixture's "Example 2FA" key (KeePassXC defaults: 6 digits, 30 s, SHA1).
+const FIXTURE_OTP_KEY: &str = "JBSWY3DPEHPK3PXP";
+
+#[test]
+fn list_marks_entries_with_2fa() {
+    let entries = list_entries(&open_fixture());
+    assert!(summary(&entries, "Example 2FA").has_otp);
+    assert!(!summary(&entries, "Example Login").has_otp);
+}
+
+#[test]
+fn details_show_2fa_settings_without_secret() {
+    let db = open_fixture();
+    let id = summary(&list_entries(&db), "Example 2FA").id.clone();
+
+    let details = entry_details(&db, &id).expect("details");
+    let otp = details.otp.as_ref().expect("2FA info");
+    assert_eq!((otp.algorithm, otp.digits, otp.period), (Algorithm::Sha1, 6, 30));
+    assert_eq!(details.otp_error, None);
+    assert!(!format!("{details:?}").contains(FIXTURE_OTP_KEY), "details must not hold the secret");
+
+    let login = summary(&list_entries(&db), "Example Login").id.clone();
+    let details = entry_details(&db, &login).expect("details");
+    assert_eq!((details.otp, details.otp_error), (None, None));
+}
+
+#[test]
+fn otp_code_matches_the_key() {
+    let db = open_fixture();
+    let id = summary(&list_entries(&db), "Example 2FA").id.clone();
+    let expected = OtpSettings::from_setup_key(FIXTURE_OTP_KEY, "", "").unwrap().code_at(1_000_000);
+    assert_eq!(otp_code(&db, &id, 1_000_000).expect("code"), expected);
+}
+
+#[test]
+fn otp_code_errors() {
+    let db = open_fixture();
+    let login = summary(&list_entries(&db), "Example Login").id.clone();
+    assert!(matches!(otp_code(&db, &login, 0), Err(VaultError::NoOtp)));
+    assert!(matches!(
+        otp_code(&db, "00000000-0000-0000-0000-000000000000", 0),
+        Err(VaultError::EntryNotFound)
+    ));
+
+    let mut db = vault::new_database(&fast_kdf());
+    let id = db
+        .root_mut()
+        .add_entry()
+        .edit(|e| e.set_protected(fields::OTP, "otpauth://hotp/a?secret=JBSWY3DPEHPK3PXP"))
+        .id()
+        .to_string();
+    assert!(matches!(otp_code(&db, &id, 0), Err(VaultError::Otp(OtpError::Unsupported))));
+    let details = entry_details(&db, &id).expect("details");
+    assert_eq!(details.otp, None);
+    assert_eq!(details.otp_error.as_deref(), Some(OtpError::Unsupported.to_string().as_str()));
+}
+
+#[test]
+fn list_otp_codes_covers_2fa_entries_outside_the_bin() {
+    let mut db = open_fixture();
+    let readable = summary(&list_entries(&db), "Example 2FA").id.clone();
+    let unreadable = db
+        .root_mut()
+        .add_entry()
+        .edit(|e| e.set_protected(fields::OTP, "key=JBSWY3DPEHPK3PXP"))
+        .id()
+        .to_string();
+    let deleted = db
+        .root_mut()
+        .add_entry()
+        .edit(|e| e.set_protected(fields::OTP, "otpauth://totp/a?secret=JBSWY3DPEHPK3PXP"))
+        .id()
+        .to_string();
+    delete_entry(&mut db, &deleted).expect("delete");
+
+    let mut rows = list_otp_codes(&db, 1_000_000);
+    rows.sort_by_key(|row| row.id != readable);
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert_eq!(rows[0].code, Some(otp_code(&db, &readable, 1_000_000).unwrap()));
+    assert_eq!(rows[0].error, None);
+    assert_eq!(rows[1].id, unreadable);
+    assert_eq!(rows[1].code, None);
+    assert_eq!(rows[1].error.as_deref(), Some(OtpError::NotOtpauth.to_string().as_str()));
+}
+
 fn input(title: &str) -> EntryInput {
     EntryInput {
         title: title.to_string(),
@@ -156,7 +242,24 @@ fn input(title: &str) -> EntryInput {
         url: "https://example.com".to_string(),
         notes: "Fake notes".to_string(),
         tags: vec!["work".to_string()],
+        otp: OtpChange::Keep,
     }
+}
+
+fn with_otp(title: &str, otp: OtpChange) -> EntryInput {
+    EntryInput { otp, ..input(title) }
+}
+
+fn setup_key(key: &str) -> OtpChange {
+    OtpChange::SetupKey { key: key.to_string() }
+}
+
+fn link(link: &str) -> OtpChange {
+    OtpChange::Link { link: link.to_string() }
+}
+
+fn stored_otp(db: &Database, id: &str) -> Option<String> {
+    entry(db, id).get(fields::OTP).map(str::to_string)
 }
 
 fn entry<'a>(db: &'a Database, id: &str) -> EntryRef<'a> {
@@ -179,7 +282,7 @@ fn reopen(db: &mut Database) -> Database {
 fn create_entry_sets_fields_in_root_group() {
     let mut db = vault::new_database(&fast_kdf());
 
-    let id = create_entry(&mut db, &input("New Login"));
+    let id = create_entry(&mut db, &input("New Login")).expect("create");
 
     let details = entry_details(&db, &id).expect("details");
     assert_eq!(details.title, "New Login");
@@ -199,7 +302,7 @@ fn create_entry_sets_fields_in_root_group() {
 #[test]
 fn create_entry_without_password_has_an_empty_one() {
     let mut db = vault::new_database(&fast_kdf());
-    let id = create_entry(&mut db, &EntryInput { password: None, ..input("No password") });
+    let id = create_entry(&mut db, &EntryInput { password: None, ..input("No password") }).expect("create");
 
     assert!(!entry_details(&db, &id).expect("details").has_password);
     assert!(entry(&db, &id).fields[fields::PASSWORD].is_protected());
@@ -208,7 +311,7 @@ fn create_entry_without_password_has_an_empty_one() {
 #[test]
 fn created_entry_survives_save() {
     let mut db = vault::new_database(&fast_kdf());
-    let id = create_entry(&mut db, &input("Saved Login"));
+    let id = create_entry(&mut db, &input("Saved Login")).expect("create");
 
     let reopened = reopen(&mut db);
 
@@ -219,7 +322,7 @@ fn created_entry_survives_save() {
 #[test]
 fn update_changes_fields_and_keeps_the_old_version_in_history() {
     let mut db = vault::new_database(&fast_kdf());
-    let id = create_entry(&mut db, &input("Old Title"));
+    let id = create_entry(&mut db, &input("Old Title")).expect("create");
     let changed = EntryInput {
         title: "New Title".to_string(),
         password: Some("Test456!".to_string()),
@@ -243,7 +346,7 @@ fn update_changes_fields_and_keeps_the_old_version_in_history() {
 #[test]
 fn update_with_no_password_keeps_the_current_one() {
     let mut db = vault::new_database(&fast_kdf());
-    let id = create_entry(&mut db, &input("Login"));
+    let id = create_entry(&mut db, &input("Login")).expect("create");
 
     update_entry(&mut db, &id, &EntryInput { password: None, ..input("Renamed") }).expect("update");
 
@@ -254,7 +357,7 @@ fn update_with_no_password_keeps_the_current_one() {
 #[test]
 fn update_that_changes_only_tags_is_recorded() {
     let mut db = vault::new_database(&fast_kdf());
-    let id = create_entry(&mut db, &input("Login"));
+    let id = create_entry(&mut db, &input("Login")).expect("create");
     let before = entry(&db, &id).times.last_modification;
 
     update_entry(&mut db, &id, &EntryInput { tags: vec![], ..input("Login") }).expect("update");
@@ -268,7 +371,7 @@ fn update_that_changes_only_tags_is_recorded() {
 #[test]
 fn unchanged_update_adds_no_history() {
     let mut db = vault::new_database(&fast_kdf());
-    let id = create_entry(&mut db, &input("Login"));
+    let id = create_entry(&mut db, &input("Login")).expect("create");
     let before = entry(&db, &id).times.clone();
 
     update_entry(&mut db, &id, &input("Login")).expect("update");
@@ -277,6 +380,117 @@ fn unchanged_update_adds_no_history() {
     let unchanged = entry(&db, &id);
     assert!(history(&unchanged).is_empty());
     assert_eq!(unchanged.times, before);
+}
+
+#[test]
+fn create_with_setup_key_uses_title_and_username() {
+    let mut db = vault::new_database(&fast_kdf());
+    let id = create_entry(&mut db, &with_otp("Example", setup_key("jbsw y3dp ehpk 3pxp"))).expect("create");
+
+    assert_eq!(
+        stored_otp(&db, &id).as_deref(),
+        Some("otpauth://totp/Example:test%40example.com?secret=JBSWY3DPEHPK3PXP&period=30&digits=6&issuer=Example")
+    );
+    assert!(entry(&db, &id).fields[fields::OTP].is_protected());
+    let otp = entry_details(&db, &id).expect("details").otp.expect("2FA");
+    assert_eq!((otp.issuer.as_str(), otp.account.as_str()), ("Example", "test@example.com"));
+}
+
+#[test]
+fn create_with_link_keeps_its_names_and_normalises_it() {
+    let mut db = vault::new_database(&fast_kdf());
+    let pasted = "otpauth://totp/Site:alice?secret=jbswy3dpehpk3pxp%3D%3D&digits=8&algorithm=sha256";
+    let id = create_entry(&mut db, &with_otp("Example", link(pasted))).expect("create");
+
+    assert_eq!(
+        stored_otp(&db, &id).as_deref(),
+        Some("otpauth://totp/Site:alice?secret=JBSWY3DPEHPK3PXP&period=30&digits=8&issuer=Site&algorithm=SHA256")
+    );
+}
+
+#[test]
+fn invalid_2fa_leaves_the_vault_unchanged() {
+    let mut db = vault::new_database(&fast_kdf());
+    let result = create_entry(&mut db, &with_otp("Example", setup_key("not base32!")));
+    assert!(matches!(result, Err(VaultError::Otp(OtpError::InvalidSecret))));
+    assert!(list_entries(&db).is_empty());
+
+    let id = create_entry(&mut db, &input("Example")).expect("create");
+    let before = entry(&db, &id).clone();
+    let result = update_entry(&mut db, &id, &with_otp("Renamed", link("otpauth://hotp/a?secret=JBSWY3DPEHPK3PXP")));
+    assert!(matches!(result, Err(VaultError::Otp(OtpError::Unsupported))));
+    assert_eq!(*entry(&db, &id), before);
+}
+
+#[test]
+fn update_sets_replaces_and_removes_2fa_with_history() {
+    let mut db = vault::new_database(&fast_kdf());
+    let id = create_entry(&mut db, &input("Example")).expect("create");
+
+    update_entry(&mut db, &id, &with_otp("Example", setup_key(FIXTURE_OTP_KEY))).expect("set");
+    let first = stored_otp(&db, &id).expect("2FA set");
+    assert_eq!(history(&entry(&db, &id)).len(), 1);
+    assert_eq!(history(&entry(&db, &id))[0].get(fields::OTP), None);
+
+    update_entry(&mut db, &id, &with_otp("Example", link("otpauth://totp/New:bob?secret=GEZDGNBVGY3TQOJQ"))).expect("replace");
+    assert_ne!(stored_otp(&db, &id), Some(first.clone()));
+    assert_eq!(history(&entry(&db, &id)).len(), 2);
+    // keepass keeps the newest old version first.
+    assert_eq!(history(&entry(&db, &id))[0].get(fields::OTP), Some(first.as_str()));
+
+    update_entry(&mut db, &id, &with_otp("Example", OtpChange::Remove)).expect("remove");
+    assert_eq!(stored_otp(&db, &id), None);
+    assert_eq!(history(&entry(&db, &id)).len(), 3);
+
+    let reopened = reopen(&mut db);
+    assert_eq!(entry_details(&reopened, &id).expect("details").otp, None);
+}
+
+#[test]
+fn same_2fa_or_removing_none_adds_no_history() {
+    let mut db = vault::new_database(&fast_kdf());
+    let id = create_entry(&mut db, &with_otp("Example", setup_key(FIXTURE_OTP_KEY))).expect("create");
+
+    // The same key, typed differently, gives the same stored link.
+    update_entry(&mut db, &id, &with_otp("Example", setup_key("jbsw-y3dp-ehpk-3pxp"))).expect("same");
+    assert!(history(&entry(&db, &id)).is_empty());
+
+    let plain = create_entry(&mut db, &input("Plain")).expect("create");
+    update_entry(&mut db, &plain, &with_otp("Plain", OtpChange::Remove)).expect("remove nothing");
+    assert!(history(&entry(&db, &plain)).is_empty());
+}
+
+#[test]
+fn setting_2fa_removes_keepassxc_legacy_fields() {
+    let mut db = vault::new_database(&fast_kdf());
+    let id = create_entry(&mut db, &input("Example")).expect("create");
+    db.entry_mut(entry(&db, &id).id()).expect("entry").edit(|e| {
+        e.set_protected("TOTP Seed", "GEZDGNBVGY3TQOJQ");
+        e.set_unprotected("TOTP Settings", "30;6");
+    });
+
+    update_entry(&mut db, &id, &with_otp("Example", setup_key(FIXTURE_OTP_KEY))).expect("set");
+
+    let updated = entry(&db, &id);
+    assert!(!updated.fields.contains_key("TOTP Seed") && !updated.fields.contains_key("TOTP Settings"));
+    assert!(totp_matches(&db, &id));
+}
+
+#[test]
+fn editing_with_keep_leaves_keepassxc_2fa_untouched() {
+    let mut db = open_fixture();
+    let id = summary(&list_entries(&db), "Example 2FA").id.clone();
+    let before = stored_otp(&db, &id);
+
+    update_entry(&mut db, &id, &EntryInput { password: None, ..input("Example 2FA (edited)") }).expect("update");
+
+    assert_eq!(stored_otp(&db, &id), before, "the link KeePassXC wrote is kept exactly");
+    assert!(totp_matches(&db, &id));
+}
+
+fn totp_matches(db: &Database, id: &str) -> bool {
+    let expected = OtpSettings::from_setup_key(FIXTURE_OTP_KEY, "", "").unwrap().code_at(1_000);
+    otp_code(db, id, 1_000).is_ok_and(|code| code == expected)
 }
 
 #[test]
@@ -299,6 +513,7 @@ fn update_keeps_other_data_of_a_keepassxc_entry() {
         url: FIXTURE_URL.to_string(),
         notes: String::new(),
         tags: vec!["work".to_string()],
+        otp: OtpChange::Keep,
     };
     update_entry(&mut db, &id, &changed).expect("update");
     let reopened = reopen(&mut db);
@@ -342,7 +557,7 @@ fn delete_moves_the_entry_to_the_existing_recycle_bin() {
 #[test]
 fn delete_creates_a_recycle_bin_like_keepassxc() {
     let mut db = vault::new_database(&fast_kdf());
-    let id = create_entry(&mut db, &input("Login"));
+    let id = create_entry(&mut db, &input("Login")).expect("create");
 
     delete_entry(&mut db, &id).expect("delete");
 
@@ -361,7 +576,7 @@ fn delete_creates_a_recycle_bin_like_keepassxc() {
 #[test]
 fn deleting_twice_changes_nothing() {
     let mut db = vault::new_database(&fast_kdf());
-    let id = create_entry(&mut db, &input("Login"));
+    let id = create_entry(&mut db, &input("Login")).expect("create");
     delete_entry(&mut db, &id).expect("delete");
     let groups = db.num_groups();
 
@@ -375,7 +590,7 @@ fn deleting_twice_changes_nothing() {
 fn delete_refuses_when_the_recycle_bin_is_off() {
     let mut db = vault::new_database(&fast_kdf());
     db.meta.recyclebin_enabled = Some(false);
-    let id = create_entry(&mut db, &input("Login"));
+    let id = create_entry(&mut db, &input("Login")).expect("create");
 
     assert!(matches!(delete_entry(&mut db, &id), Err(VaultError::RecycleBinDisabled)));
     assert_eq!(sorted_titles(&list_entries(&db)), ["Login"]);

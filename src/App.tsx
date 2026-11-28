@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import "./App.css";
-import { SortOrder } from "./entries";
+import { Section, SortOrder } from "./entries";
 import { EntryDetails } from "./EntryDetails";
 import { EntryForm } from "./EntryForm";
 import { EntryList } from "./EntryList";
@@ -20,6 +20,7 @@ function App() {
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState<View>(LIST);
   // Kept here, not in the list, so they survive opening an entry and going back.
+  const [section, setSection] = useState<Section>("all");
   const [query, setQuery] = useState("");
   const [sortOrder, setSortOrder] = useState<SortOrder>("title");
 
@@ -63,6 +64,7 @@ function App() {
   /** Closing the open entry or form first also drops any revealed password. */
   function handleLock() {
     setView(LIST);
+    setSection("all");
     setQuery("");
     setSortOrder("title");
     void run(lockVault);
@@ -100,6 +102,8 @@ function App() {
           </div>
           {view.kind === "list" && (
             <EntryList
+              section={section}
+              onSectionChange={setSection}
               query={query}
               onQueryChange={setQuery}
               sortOrder={sortOrder}

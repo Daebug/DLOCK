@@ -1,8 +1,21 @@
 import { useEffect, useMemo, useState } from "react";
-import { displayTitle, searchEntries, SORT_LABELS, SortOrder, sortEntries } from "./entries";
+import { CodeList } from "./CodeList";
+import {
+  displayTitle,
+  entrySubtitle,
+  filterSection,
+  searchEntries,
+  Section,
+  SECTION_LABELS,
+  SORT_LABELS,
+  SortOrder,
+  sortEntries,
+} from "./entries";
 import { EntrySummary, listEntries } from "./vault";
 
 interface EntryListProps {
+  section: Section;
+  onSectionChange: (section: Section) => void;
   query: string;
   onQueryChange: (query: string) => void;
   sortOrder: SortOrder;
@@ -10,7 +23,15 @@ interface EntryListProps {
   onSelect: (id: string) => void;
 }
 
-export function EntryList({ query, onQueryChange, sortOrder, onSortOrderChange, onSelect }: EntryListProps) {
+export function EntryList({
+  section,
+  onSectionChange,
+  query,
+  onQueryChange,
+  sortOrder,
+  onSortOrderChange,
+  onSelect,
+}: EntryListProps) {
   const [entries, setEntries] = useState<EntrySummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -25,10 +46,8 @@ export function EntryList({ query, onQueryChange, sortOrder, onSortOrderChange, 
     };
   }, []);
 
-  const shown = useMemo(
-    () => (entries === null ? [] : sortEntries(searchEntries(entries, query), sortOrder)),
-    [entries, query, sortOrder],
-  );
+  const inSection = useMemo(() => (entries === null ? [] : filterSection(entries, section)), [entries, section]);
+  const shown = useMemo(() => sortEntries(searchEntries(inSection, query), sortOrder), [inSection, query, sortOrder]);
 
   if (error) {
     return (
@@ -46,6 +65,20 @@ export function EntryList({ query, onQueryChange, sortOrder, onSortOrderChange, 
 
   return (
     <>
+      <div className="segmented" role="group" aria-label="Section">
+        {(Object.keys(SECTION_LABELS) as Section[]).map((key) => (
+          <button
+            key={key}
+            type="button"
+            className={section === key ? "selected" : undefined}
+            aria-pressed={section === key}
+            onClick={() => onSectionChange(key)}
+          >
+            {SECTION_LABELS[key]}
+          </button>
+        ))}
+      </div>
+
       <div className="list-controls">
         <input
           type="search"
@@ -69,12 +102,16 @@ export function EntryList({ query, onQueryChange, sortOrder, onSortOrderChange, 
         </label>
       </div>
 
-      {shown.length === 0 ? (
+      {inSection.length === 0 ? (
+        <p className="empty">No entries with 2FA codes yet.</p>
+      ) : shown.length === 0 ? (
         <p className="empty">No matches.</p>
+      ) : section === "codes" ? (
+        <CodeList entries={shown} sortOrder={sortOrder} onSelect={onSelect} />
       ) : (
         <ul className="entry-list">
           {shown.map((entry) => {
-            const subtitle = sortOrder === "website" ? entry.url : entry.username;
+            const subtitle = entrySubtitle(entry, sortOrder);
             return (
               <li key={entry.id}>
                 <button type="button" className="entry-row" onClick={() => onSelect(entry.id)}>

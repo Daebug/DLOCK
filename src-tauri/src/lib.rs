@@ -37,11 +37,14 @@ pub fn run() {
             commands::list_entries,
             commands::get_entry,
             commands::reveal_password,
+            commands::get_otp_code,
+            commands::list_otp_codes,
             commands::create_entry,
             commands::update_entry,
             commands::delete_entry,
             commands::generate_password,
             commands::copy_field,
+            commands::decode_qr_image,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

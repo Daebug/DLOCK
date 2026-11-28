@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { displayTitle, searchEntries, sortEntries } from "./entries";
+import { displayTitle, entrySubtitle, filterSection, searchEntries, sortEntries } from "./entries";
 import type { EntrySummary } from "./vault";
 
 let nextId = 0;
@@ -14,6 +14,7 @@ function entry(fields: Partial<EntrySummary>): EntrySummary {
     tags: [],
     created: null,
     modified: null,
+    hasOtp: false,
     ...fields,
   };
 }
@@ -126,5 +127,29 @@ describe("sortEntries", () => {
       ];
       expect(titles(sortEntries(input, order))).toEqual(["New A", "New B", "Old", "No date"]);
     });
+  });
+});
+
+describe("filterSection", () => {
+  const plain = entry({ title: "Plain" });
+  const withCode = entry({ title: "With code", hasOtp: true });
+
+  it("shows everything in All", () => {
+    expect(titles(filterSection([plain, withCode], "all"))).toEqual(["Plain", "With code"]);
+  });
+
+  it("shows only entries with 2FA in Codes", () => {
+    expect(titles(filterSection([plain, withCode], "codes"))).toEqual(["With code"]);
+    expect(filterSection([plain], "codes")).toEqual([]);
+  });
+});
+
+describe("entrySubtitle", () => {
+  const login = entry({ username: "test@example.com", url: "https://example.com" });
+
+  it("shows the website when sorting by website, else the username", () => {
+    expect(entrySubtitle(login, "website")).toBe("https://example.com");
+    expect(entrySubtitle(login, "title")).toBe("test@example.com");
+    expect(entrySubtitle(login, "modified")).toBe("test@example.com");
   });
 });

@@ -25,3 +25,5 @@ dlock-core = { path = "../crates/dlock-core" }
 # Overwrites all freed heap memory (decrypted vault text, password copies); see DECISIONS.md.
 zeroizing-alloc = "0.1"
 tauri-plugin-clipboard-manager = "2"
+# QR pictures arrive as base64 text: Android's IPC can't carry raw bytes (see DECISIONS.md).
+base64 = "0.22"

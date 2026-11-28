@@ -6,9 +6,15 @@ edition = "2024"
 publish = false
 
 [dependencies]
+# Reads QR-code pictures (PNG and JPEG only) for 2FA setup; already built for Tauri's icons.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 keepass = { version = "0.17", features = ["save_kdbx4"] }
+# Percent-encodes issuer/account names in otpauth:// links; already built for Tauri.
+percent-encoding = "2"
 # Password generator: OS random source (`SysRng`); `unbiased` makes every choice exactly uniform.
 rand = { version = "0.10", features = ["unbiased"] }
+# Finds and decodes QR codes in a picture (pure Rust, offline).
+rqrr = "0.11"
 # Same Argon2 implementation keepass uses internally; needed for `argon2::Version` (not re-exported by keepass).
 rust-argon2 = "3"
 # Wipes the master password from memory when dropped; keepass already uses this version.
@@ -16,3 +22,12 @@ secrecy = "0.10"
 # Turns entry views into JSON for the UI; keepass already uses this version.
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
+# TOTP codes (RFC 6238) and Base32 secrets; uses the same hmac/sha2 versions as keepass. Its own
+# URL parser isn't used (it rejects the padded secrets KeePassXC writes); `zeroize` wipes secrets.
+totp-rs = { version = "6", default-features = false, features = ["std", "zeroize"] }
+# Parses otpauth:// links; already built for Tauri.
+url = "2"
+
+[dev-dependencies]
+# Tests only: draws QR codes with fake otpauth:// links to check the decoder.
+qrcode = { version = "0.15", default-features = false }
