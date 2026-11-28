@@ -1,12 +1,13 @@
 //! Commands the UI can call. All are `async` so they never run on the main (UI) thread, and the
 //! slow ones (Argon2 key derivation) run on a blocking-task thread.
 
-use std::sync::{Mutex, MutexGuard};
+use std::sync::MutexGuard;
 
 use dlock_core::entries::{self, EntryDetails, EntryInput, EntrySummary, OtpCodeRow};
 use dlock_core::generator::{self, GeneratorOptions};
 use dlock_core::qr;
 use dlock_core::session::Session;
+use dlock_core::settings::Settings;
 use dlock_core::totp::{self, OtpCode};
 use dlock_core::vault::{KdfParams, VaultError};
 use dlock_core::SecretString;
@@ -16,14 +17,15 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
 use crate::clipboard;
-use crate::import::ImportState;
+use crate::shared::SharedSession;
 
-/// The app's single vault session, shared by all commands.
-pub struct VaultState(pub Mutex<Session>);
+/// The process's vault session ([`shared::SESSION`]), as seen by the commands.
+pub struct VaultState(pub &'static SharedSession);
 
 impl VaultState {
+    /// The session, locked first if its auto-lock time is up.
     pub(crate) fn session(&self) -> Result<MutexGuard<'_, Session>, String> {
-        self.0.lock().map_err(|_| "internal error: vault state is unavailable".to_string())
+        self.0.session()
     }
 }
 
@@ -59,14 +61,27 @@ pub async fn unlock_vault(app: AppHandle, password: String) -> Result<(), String
     run_blocking(app, move |session| session.unlock(SecretString::from(password))).await
 }
 
-/// Locks the vault, forgets a CSV chosen for import, and clears the clipboard if it still holds
-/// something DLOCK copied.
+/// Locks the vault; the lock hook set up in `lib.rs` then forgets a CSV chosen for import and
+/// clears the clipboard if it still holds something DLOCK copied.
 #[tauri::command]
-pub async fn lock_vault(app: AppHandle, state: State<'_, VaultState>) -> Result<(), String> {
-    state.session()?.lock();
-    app.state::<ImportState>().clear();
-    clipboard::clear_copy(&app, None);
-    Ok(())
+pub async fn lock_vault(state: State<'_, VaultState>) -> Result<(), String> {
+    state.0.lock()
+}
+
+/// The user touched or typed in DLOCK; restarts the inactivity time.
+#[tauri::command]
+pub async fn note_activity(state: State<'_, VaultState>) -> Result<(), String> {
+    state.0.note_activity()
+}
+
+#[tauri::command]
+pub async fn get_settings(state: State<'_, VaultState>) -> Result<Settings, String> {
+    state.0.settings()
+}
+
+#[tauri::command]
+pub async fn save_settings(state: State<'_, VaultState>, settings: Settings) -> Result<(), String> {
+    state.0.save_settings(settings)
 }
 
 #[tauri::command]

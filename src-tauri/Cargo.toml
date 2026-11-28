@@ -29,3 +29,9 @@ tauri-plugin-clipboard-manager = "2"
 base64 = "0.22"
 # File dialog for choosing the CSV to import, used from Rust only (no UI permission).
 tauri-plugin-dialog = "2"
+# DLOCK's Android-only parts in Kotlin (screen protection, quick unlock, autofill); no-op on Windows.
+tauri-plugin-dlock-android = { path = "../plugins/tauri-plugin-dlock-android" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+# Lets DLOCK's Kotlin code (autofill, quick unlock) call Rust directly; same version Tauri uses.
+jni = "0.21"

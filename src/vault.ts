@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen, UnlistenFn } from "@tauri-apps/api/event";
 
 /** What the UI knows about the vault; never contains vault contents. */
 export interface VaultStatus {
@@ -259,4 +260,33 @@ export function importLeftover(): Promise<LeftoverCsv | null> {
 /** Overwrites the last imported CSV with zeros and deletes it (only that file; no path is sent). */
 export function deleteImportFile(): Promise<void> {
   return invoke("delete_import_file");
+}
+
+/** Per-device settings (not stored in the vault). */
+export interface Settings {
+  idleLockMinutes: number;
+  backgroundLockSeconds: number;
+  lockOnScreenOff: boolean;
+  /** Fingerprint unlock is turned on (Android). */
+  quickUnlock: boolean;
+  /** Days fingerprint unlock works after the master password was last typed. */
+  masterPasswordDays: number;
+}
+
+export function getSettings(): Promise<Settings> {
+  return invoke<Settings>("get_settings");
+}
+
+export function saveSettings(settings: Settings): Promise<void> {
+  return invoke("save_settings", { settings });
+}
+
+/** Restarts the vault's inactivity time (called, throttled, on taps and key presses). */
+export function noteActivity(): Promise<void> {
+  return invoke("note_activity");
+}
+
+/** Calls `handler` whenever the vault gets locked (auto-lock, Lock, screen off). */
+export function onVaultLocked(handler: () => void): Promise<UnlistenFn> {
+  return listen("vault-locked", handler);
 }

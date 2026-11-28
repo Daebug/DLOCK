@@ -314,7 +314,7 @@ pub(crate) fn live_entries(db: &Database) -> impl Iterator<Item = EntryRef<'_>> 
 
 /// keepass doesn't expose a way to parse an id from text, so entries are compared by their id
 /// text; vaults hold at most a few thousand entries, so this stays fast.
-fn find<'a>(db: &'a Database, id: &str) -> Result<EntryRef<'a>, VaultError> {
+pub(crate) fn find<'a>(db: &'a Database, id: &str) -> Result<EntryRef<'a>, VaultError> {
     db.iter_all_entries()
         .find(|entry| entry.id().to_string() == id)
         .ok_or(VaultError::EntryNotFound)

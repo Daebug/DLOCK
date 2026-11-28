@@ -1,5 +1,7 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import "./App.css";
+import { ACTIVITY_REPORT_INTERVAL_MS, throttle } from "./activity";
+import { afterMasterUnlock, quickUnlock, quickUnlockStatus } from "./androidPlugin";
 import { Section, SortOrder } from "./entries";
 import { EntryDetails } from "./EntryDetails";
 import { EntryForm } from "./EntryForm";
@@ -8,12 +10,15 @@ import { ImportScreen } from "./ImportScreen";
 import { LeftoverCsvWarning } from "./LeftoverCsvWarning";
 import { checkNewPassword } from "./passwordCheck";
 import { isAndroid } from "./platform";
+import { SettingsScreen } from "./SettingsScreen";
 import {
   createVault,
   getVaultStatus,
   importLeftover,
   LeftoverCsv,
   lockVault,
+  noteActivity,
+  onVaultLocked,
   unlockVault,
   VaultStatus,
 } from "./vault";
@@ -23,7 +28,8 @@ type View =
   | { kind: "list" }
   | { kind: "details"; id: string }
   | { kind: "form"; id: string | null }
-  | { kind: "import" };
+  | { kind: "import" }
+  | { kind: "settings" };
 
 const LIST: View = { kind: "list" };
 
@@ -39,16 +45,79 @@ function App() {
   const [query, setQuery] = useState("");
   const [sortOrder, setSortOrder] = useState<SortOrder>("title");
   const [leftoverCsv, setLeftoverCsv] = useState<LeftoverCsv | null>(null);
+  // Android: fingerprint unlock can be used now (shows the button on the unlock screen).
+  const [fingerprintReady, setFingerprintReady] = useState(false);
+  // The fingerprint prompt opens by itself at most once while the vault stays locked, so
+  // cancelling it doesn't bring it back (also stops StrictMode's double effects prompting twice).
+  const fingerprintOffered = useRef(false);
 
   /** Checks whether an imported CSV is still on disk (on launch and after importing/deleting). */
   function checkLeftoverCsv() {
     importLeftover().then(setLeftoverCsv, (err) => setError(String(err)));
   }
 
+  /**
+   * Re-reads the vault status and, on Android while locked, whether fingerprint unlock is ready.
+   * With `offerFingerprint`, opens the fingerprint prompt if it hasn't been offered yet.
+   */
+  async function refreshStatus(offerFingerprint = false) {
+    try {
+      const next = await getVaultStatus();
+      setStatus(next);
+      if (!isAndroid || !next.exists || next.unlocked) return;
+      const ready = (await quickUnlockStatus()).state === "ready";
+      setFingerprintReady(ready);
+      if (ready && offerFingerprint && !fingerprintOffered.current && document.visibilityState === "visible") {
+        fingerprintOffered.current = true;
+        handleFingerprint();
+      }
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  /** Back to the entry list with search and sort reset; also drops any revealed password. */
+  function resetView() {
+    setView(LIST);
+    setSection("all");
+    setQuery("");
+    setSortOrder("title");
+  }
+
   useEffect(() => {
-    getVaultStatus().then(setStatus, (err) => setError(String(err)));
+    void refreshStatus(true);
     checkLeftoverCsv();
+
+    // Locked by auto-lock or Android (screen off): show the unlock screen.
+    const unlisten = onVaultLocked(() => {
+      resetView();
+      void refreshStatus();
+    });
+    // Coming back to DLOCK: the vault may have been locked (or unlocked by autofill) meanwhile.
+    function handleVisibility() {
+      if (document.visibilityState === "visible") void refreshStatus(true);
+    }
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      void unlisten.then((stop) => stop());
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
   }, []);
+
+  // While unlocked, taps and key presses restart the auto-lock's inactivity time.
+  const unlocked = status?.unlocked ?? false;
+  useEffect(() => {
+    if (!unlocked) return;
+    fingerprintOffered.current = false;
+    // A failed report only means the vault may lock a little earlier.
+    const onActivity = throttle(() => void noteActivity().catch(() => {}), ACTIVITY_REPORT_INTERVAL_MS);
+    window.addEventListener("pointerdown", onActivity, true);
+    window.addEventListener("keydown", onActivity, true);
+    return () => {
+      window.removeEventListener("pointerdown", onActivity, true);
+      window.removeEventListener("keydown", onActivity, true);
+    };
+  }, [unlocked]);
 
   /** Runs a vault command, then refreshes the status. Typed passwords are always cleared. */
   async function run(action: () => Promise<void>) {
@@ -56,7 +125,7 @@ function App() {
     setError(null);
     try {
       await action();
-      setStatus(await getVaultStatus());
+      await refreshStatus();
     } catch (err) {
       setError(String(err));
     } finally {
@@ -80,15 +149,22 @@ function App() {
 
   function handleUnlock(event: FormEvent) {
     event.preventDefault();
-    void run(() => unlockVault(password));
+    void run(async () => {
+      await unlockVault(password);
+      // Restarts fingerprint unlock's N days, or asks for a fingerprint after a reboot. The vault
+      // is already unlocked, so a problem here is only reported.
+      if (isAndroid) await afterMasterUnlock().catch((err) => setError(String(err)));
+    });
   }
 
-  /** Closing the open entry or form first also drops any revealed password. */
+  function handleFingerprint() {
+    void run(async () => {
+      await quickUnlock();
+    });
+  }
+
   function handleLock() {
-    setView(LIST);
-    setSection("all");
-    setQuery("");
-    setSortOrder("title");
+    resetView();
     void run(lockVault);
   }
 
@@ -118,6 +194,16 @@ function App() {
                 disabled={busy}
               >
                 Import…
+              </button>
+            )}
+            {view.kind === "list" && (
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => setView({ kind: "settings" })}
+                disabled={busy}
+              >
+                Settings
               </button>
             )}
             {view.kind === "list" && (
@@ -162,6 +248,7 @@ function App() {
               onCancel={() => setView(view.id === null ? LIST : { kind: "details", id: view.id })}
             />
           )}
+          {view.kind === "settings" && <SettingsScreen onClose={() => setView(LIST)} />}
           {view.kind === "import" && (
             <ImportScreen
               onClose={() => setView(LIST)}
@@ -185,6 +272,11 @@ function App() {
           <button type="submit" disabled={busy}>
             {busy ? "Working…" : status.exists ? "Unlock" : "Create vault"}
           </button>
+          {status.exists && fingerprintReady && (
+            <button type="button" className="secondary-button" onClick={handleFingerprint} disabled={busy}>
+              Unlock with fingerprint
+            </button>
+          )}
         </form>
       )}
 

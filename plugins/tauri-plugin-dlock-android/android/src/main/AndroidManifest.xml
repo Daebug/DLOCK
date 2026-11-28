@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Fingerprint unlock (BiometricPrompt); granted automatically at install. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Android 13+: the "2FA code copied" notification during autofill (asked in Settings). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application>
+        <!-- DLOCK's autofill service; only Android itself may connect to it (the permission). -->
+        <service
+            android:name="io.github.daebug.dlock.android.DlockAutofillService"
+            android:exported="true"
+            android:label="DLOCK"
+            android:permission="android.permission.BIND_AUTOFILL_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.autofill.AutofillService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.autofill"
+                android:resource="@xml/dlock_autofill" />
+        </service>
+
+        <!-- Unlock / choose / fill screen. Not exported: only DLOCK's own autofill links open it.
+             Its own task, so DLOCK's main window doesn't come forward; hidden from Recents. -->
+        <activity
+            android:name="io.github.daebug.dlock.android.AutofillActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/DlockAutofillTheme"
+            android:windowSoftInputMode="adjustResize" />
+    </application>
+</manifest>

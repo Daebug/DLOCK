@@ -19,6 +19,9 @@ src-tauri/gen/android/**/build/
 src-tauri/gen/android/.gradle/
 src-tauri/gen/android/local.properties
 src-tauri/gen/android/**/.cxx/
+# Plugin Android modules: build output and the Tauri library copy made by the build script
+plugins/*/android/build/
+plugins/*/android/.tauri/
 .idea/
 
 # Logs and OS/editor files

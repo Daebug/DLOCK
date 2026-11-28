@@ -68,6 +68,9 @@ pub enum VaultError {
     #[error("the entry doesn't exist")]
     EntryNotFound,
 
+    #[error("that isn't a valid Android app name")]
+    InvalidAppName,
+
     #[error("the Recycle Bin is turned off for this vault, so DLOCK won't delete entries (turn it on in KeePassXC: Database → Database Settings → General)")]
     RecycleBinDisabled,
 

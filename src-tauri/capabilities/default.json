@@ -9,6 +9,9 @@
     "allow-create-vault",
     "allow-unlock-vault",
     "allow-lock-vault",
+    "allow-note-activity",
+    "allow-get-settings",
+    "allow-save-settings",
     "allow-list-entries",
     "allow-get-entry",
     "allow-reveal-password",
@@ -25,6 +28,14 @@
     "allow-run-import",
     "allow-cancel-import",
     "allow-import-leftover",
-    "allow-delete-import-file"
+    "allow-delete-import-file",
+    "dlock-android:allow-quick-unlock-status",
+    "dlock-android:allow-quick-unlock",
+    "dlock-android:allow-enable-quick-unlock",
+    "dlock-android:allow-disable-quick-unlock",
+    "dlock-android:allow-after-master-unlock",
+    "dlock-android:allow-autofill-status",
+    "dlock-android:allow-open-autofill-settings",
+    "dlock-android:allow-request-notifications"
   ]
 }

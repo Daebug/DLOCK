@@ -841,12 +841,14 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "dlock-core",
+ "jni",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-clipboard-manager",
  "tauri-plugin-dialog",
+ "tauri-plugin-dlock-android",
  "zeroizing-alloc",
 ]
 
@@ -864,6 +866,7 @@ dependencies = [
  "rust-argon2",
  "secrecy",
  "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "totp-rs",
  "url",
@@ -4027,6 +4030,14 @@ dependencies = [
  "tauri-plugin-fs",
  "thiserror 2.0.21",
  "url",
+]
+
+[[package]]
+name = "tauri-plugin-dlock-android"
+version = "0.1.0"
+dependencies = [
+ "tauri",
+ "tauri-plugin",
 ]
 
 [[package]]

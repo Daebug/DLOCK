@@ -1,14 +1,15 @@
 mod clipboard;
 mod commands;
 mod import;
+mod shared;
 
-use std::sync::Mutex;
+#[cfg(target_os = "android")]
+mod android_bridge;
 
 use clipboard::ClipboardState;
 use commands::VaultState;
-use dlock_core::session::Session;
 use import::ImportState;
-use tauri::{Manager, RunEvent};
+use tauri::{Emitter, Manager, RunEvent};
 use zeroizing_alloc::ZeroAlloc;
 
 /// Overwrites every block of heap memory with zeros when it is freed, so decrypted vault data and
@@ -17,22 +18,32 @@ use zeroizing_alloc::ZeroAlloc;
 #[global_allocator]
 static ALLOC: ZeroAlloc<std::alloc::System> = ZeroAlloc(std::alloc::System);
 
-/// File name of the vault inside the app's private data folder.
-const VAULT_FILE_NAME: &str = "vault.kdbx";
 /// File in the same folder that remembers the path (only) of the last imported CSV.
 const IMPORT_REMINDER_FILE_NAME: &str = "import-csv-path.txt";
+/// Event the UI receives when the vault was locked (by auto-lock, the Lock button or Android).
+const VAULT_LOCKED_EVENT: &str = "vault-locked";
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_dlock_android::init())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
-            app.manage(VaultState(Mutex::new(Session::locked(dir.join(VAULT_FILE_NAME)))));
+            shared::SESSION.init(&dir)?;
+            app.manage(VaultState(&shared::SESSION));
             app.manage(ClipboardState::default());
             app.manage(ImportState::new(dir.join(IMPORT_REMINDER_FILE_NAME)));
+            let handle = app.handle().clone();
+            shared::SESSION.set_on_lock(move || {
+                handle.state::<ImportState>().clear();
+                clipboard::clear_copy(&handle, None);
+                // The UI re-reads the status when it becomes visible, so a missed event is harmless.
+                let _ = handle.emit(VAULT_LOCKED_EVENT, ());
+            });
+            shared::SESSION.start_checker();
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -40,6 +51,9 @@ pub fn run() {
             commands::create_vault,
             commands::unlock_vault,
             commands::lock_vault,
+            commands::note_activity,
+            commands::get_settings,
+            commands::save_settings,
             commands::list_entries,
             commands::get_entry,
             commands::reveal_password,
