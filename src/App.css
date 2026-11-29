@@ -51,6 +51,7 @@ body {
 
 .field input,
 .field textarea,
+.field select,
 .search-input,
 .sort-select select,
 .vault-form button,
@@ -73,7 +74,8 @@ body {
   cursor: pointer;
 }
 
-.secondary-button {
+.secondary-button,
+.vault-form .secondary-button {
   background-color: #e5e5ea;
   color: inherit;
 }
@@ -223,9 +225,30 @@ body {
   font-size: 0.9rem;
 }
 
-.sort-select select {
+.sort-select select,
+.field select {
   background-color: #ffffff;
   color: inherit;
+}
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.settings-section h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.settings-section h4 {
+  margin: 4px 0 0;
+  font-size: 0.95rem;
+}
+
+.settings-section p {
+  margin: 0;
 }
 
 .empty {
@@ -426,6 +449,34 @@ body {
   object-fit: cover;
 }
 
+.pairing-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.join-preview {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+.join-preview li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.2);
+}
+
+.pairing-qr {
+  width: min(260px, 70vw);
+  align-self: center;
+  border-radius: 10px;
+}
+
 .notes {
   white-space: pre-wrap;
 }
@@ -543,6 +594,7 @@ body {
 @media (prefers-color-scheme: dark) {
   .field input,
   .field textarea,
+  .field select,
   .search-input,
   .sort-select select {
     background-color: #2c2c2e;
@@ -571,7 +623,8 @@ body {
     background-color: #1c1c1e;
   }
 
-  .secondary-button {
+  .secondary-button,
+  .vault-form .secondary-button {
     background-color: #3a3a3c;
   }
 
@@ -601,5 +654,21 @@ body {
 
   .link-button {
     color: #0a84ff;
+  }
+}
+
+/* The emergency sheet prints alone: no toolbar, buttons or file path, black on white. */
+@media print {
+  .no-print,
+  .toolbar,
+  .vault-path,
+  .container > h1 {
+    display: none !important;
+  }
+
+  body,
+  .emergency-sheet {
+    color: #000000 !important;
+    background: #ffffff !important;
   }
 }

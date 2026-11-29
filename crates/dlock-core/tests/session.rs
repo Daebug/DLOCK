@@ -9,7 +9,7 @@ use common::{fast_kdf, PASSWORD};
 use dlock_core::session::Session;
 use dlock_core::vault::VaultError;
 use dlock_core::vault_file::{self, backup_path};
-use dlock_core::SecretString;
+use dlock_core::{ExposeSecret, SecretString};
 use keepass::db::fields;
 use keepass::Database;
 
@@ -82,6 +82,15 @@ fn save_writes_edits_and_keeps_a_backup() {
     assert_eq!(titles(&on_disk), ["Saved Login", "Second Login"]);
     let backup = vault_file::open(&backup_path(session.path(), 1), PASSWORD).expect("open backup");
     assert_eq!(titles(&backup), ["Saved Login"]);
+}
+
+#[test]
+fn master_password_is_available_only_while_unlocked() {
+    let mut session = session_with_saved_entry("master_password");
+    assert_eq!(session.master_password().expect("unlocked").expose_secret(), PASSWORD);
+
+    session.lock();
+    assert!(matches!(session.master_password(), Err(VaultError::Locked)));
 }
 
 #[test]

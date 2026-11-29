@@ -1,5 +1,5 @@
-//! Reads `otpauth://` links from pictures of QR codes (a screenshot, a saved image or a phone
-//! photo), so 2FA can be set up without typing the key. Everything runs on the device.
+//! Reads `otpauth://` links (2FA setup) and DLOCK pairing codes from pictures of QR codes (a
+//! screenshot, a saved image or a camera frame). Everything runs on the device.
 
 use std::io::Cursor;
 
@@ -28,10 +28,23 @@ pub enum QrError {
     NoQrFound,
     #[error("the QR code isn't a 2FA setup code (otpauth://)")]
     NotOtpauth,
+    #[error("the QR code isn't a DLOCK pairing code; on the laptop open Settings → Devices → Add a device")]
+    NotPairing,
 }
 
 /// The `otpauth://` link in the first QR code of a PNG or JPEG picture that holds one.
 pub fn decode_qr(bytes: &[u8]) -> Result<String, QrError> {
+    decode_starting_with(bytes, "otpauth://", QrError::NotOtpauth)
+}
+
+/// The text of the first DLOCK pairing QR code (see [`crate::pairing`]) in a PNG or JPEG picture.
+pub fn decode_pairing_qr(bytes: &[u8]) -> Result<String, QrError> {
+    decode_starting_with(bytes, crate::pairing::QR_PREFIX, QrError::NotPairing)
+}
+
+/// The text of the first QR code starting with `prefix` (any case); `other` if the picture only
+/// has other QR codes.
+fn decode_starting_with(bytes: &[u8], prefix: &str, other: QrError) -> Result<String, QrError> {
     if bytes.len() > MAX_IMAGE_BYTES {
         return Err(QrError::TooLarge);
     }
@@ -65,10 +78,10 @@ pub fn decode_qr(bytes: &[u8]) -> Result<String, QrError> {
             continue;
         };
         let content = content.trim();
-        if content.get(..10).is_some_and(|start| start.eq_ignore_ascii_case("otpauth://")) {
+        if content.get(..prefix.len()).is_some_and(|start| start.eq_ignore_ascii_case(prefix)) {
             return Ok(content.to_string());
         }
         found_other = true;
     }
-    Err(if found_other { QrError::NotOtpauth } else { QrError::NoQrFound })
+    Err(if found_other { other } else { QrError::NoQrFound })
 }

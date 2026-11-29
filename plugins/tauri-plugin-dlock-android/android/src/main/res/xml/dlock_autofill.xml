@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android reads this when listing DLOCK as an autofill service. -->
+<autofill-service xmlns:android="http://schemas.android.com/apk/res/android" />

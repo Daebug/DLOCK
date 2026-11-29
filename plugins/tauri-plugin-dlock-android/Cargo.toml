@@ -1,0 +1,14 @@
+[package]
+name = "tauri-plugin-dlock-android"
+version = "0.1.0"
+description = "DLOCK's Android-only parts (Kotlin): screen protection, quick unlock, autofill"
+edition = "2024"
+publish = false
+# Tauri plugins must set `links` to their crate name; Tauri uses it to find the Android project.
+links = "tauri-plugin-dlock-android"
+
+[dependencies]
+tauri = { version = "2", default-features = false }
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }

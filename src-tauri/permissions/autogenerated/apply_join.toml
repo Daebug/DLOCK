@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-apply-join"
+description = "Enables the apply_join command without any pre-configured scope."
+commands.allow = ["apply_join"]
+
+[[permission]]
+identifier = "deny-apply-join"
+description = "Denies the apply_join command without any pre-configured scope."
+commands.deny = ["apply_join"]

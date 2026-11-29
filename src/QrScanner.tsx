@@ -6,17 +6,19 @@ import { decodeQrImage } from "./vault";
 const SCAN_INTERVAL_MS = 250;
 
 interface QrScannerProps {
-  /** Called once with the `otpauth://` link; the camera is already stopped. */
+  /** Look for the laptop's pairing code instead of a 2FA setup code. */
+  pairing?: boolean;
+  /** Called once with the QR's text; the camera is already stopped. */
   onFound: (link: string) => void;
   onCancel: () => void;
 }
 
 /**
- * A live camera view inside DLOCK (Android) that looks for a 2FA QR code. Frames are only held in
+ * A live camera view inside DLOCK (Android) that looks for a 2FA (or pairing) QR code. Frames are only held in
  * memory and decoded in Rust; nothing is saved. The camera stops when a code is found, on Cancel,
  * when the scanner closes, and when DLOCK goes to the background.
  */
-export function QrScanner({ onFound, onCancel }: QrScannerProps) {
+export function QrScanner({ pairing = false, onFound, onCancel }: QrScannerProps) {
   const video = useRef<HTMLVideoElement>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const callbacks = useRef({ onFound, onCancel });
@@ -53,7 +55,7 @@ export function QrScanner({ onFound, onCancel }: QrScannerProps) {
     async function scanFrame() {
       try {
         const frame = captureFrame();
-        const link = frame === null ? null : await decodeQrImage(frame);
+        const link = frame === null ? null : await decodeQrImage(frame, pairing);
         if (stopped) {
           return;
         }
@@ -63,7 +65,7 @@ export function QrScanner({ onFound, onCancel }: QrScannerProps) {
           return;
         }
       } catch (err) {
-        // E.g. a QR code that isn't a 2FA setup code: say so and keep looking.
+        // E.g. a QR code of the other kind: say so and keep looking.
         if (!stopped) {
           setProblem(String(err));
         }
@@ -113,13 +115,13 @@ export function QrScanner({ onFound, onCancel }: QrScannerProps) {
       document.removeEventListener("visibilitychange", handleVisibility);
       stop();
     };
-  }, []);
+  }, [pairing]);
 
   return (
     <div className="qr-scanner">
       <video ref={video} muted playsInline aria-label="Camera view" />
       <span className="otp-actions">
-        <span className="hint">Point the camera at the 2FA QR code.</span>
+        <span className="hint">Point the camera at the {pairing ? "laptop's pairing" : "2FA"} QR code.</span>
         <button type="button" className="link-button" onClick={onCancel}>
           Cancel scan
         </button>

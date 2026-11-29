@@ -2,7 +2,7 @@
 
 use std::io::Cursor;
 
-use dlock_core::qr::{decode_qr, QrError, MAX_IMAGE_BYTES};
+use dlock_core::qr::{decode_pairing_qr, decode_qr, QrError, MAX_IMAGE_BYTES};
 use dlock_core::totp::OtpSettings;
 use image::{imageops, DynamicImage, GrayImage, ImageFormat, Luma};
 use qrcode::{Color, QrCode};
@@ -109,4 +109,14 @@ fn rejects_oversized_files_and_dimensions() {
     let wide = encode(GrayImage::from_pixel(10_001, 1, WHITE), ImageFormat::Png);
     assert!(wide.len() < 1_000_000);
     assert_eq!(decode_qr(&wide), Err(QrError::TooLarge));
+}
+
+#[test]
+fn reads_a_pairing_code_and_tells_it_apart_from_2fa() {
+    let pairing = "dlock-pair:{\"v\":1}";
+    let picture = encode(qr_picture(pairing, 6), ImageFormat::Png);
+    assert_eq!(decode_pairing_qr(&picture), Ok(pairing.to_string()));
+    assert_eq!(decode_qr(&picture), Err(QrError::NotOtpauth));
+    let otp = encode(qr_picture("otpauth://totp/Test?secret=JBSWY3DPEHPK3PXP", 6), ImageFormat::Png);
+    assert_eq!(decode_pairing_qr(&otp), Err(QrError::NotPairing));
 }

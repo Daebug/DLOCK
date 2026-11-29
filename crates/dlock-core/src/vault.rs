@@ -11,6 +11,8 @@ use keepass::error::{DatabaseKeyError, DatabaseOpenError};
 use keepass::{Database, DatabaseKey};
 
 use crate::import::ImportError;
+use crate::join::JoinError;
+use crate::merge::MergeError;
 use crate::totp::OtpError;
 
 /// KDBX 4.1 — the only version the keepass crate can write.
@@ -68,6 +70,9 @@ pub enum VaultError {
     #[error("the entry doesn't exist")]
     EntryNotFound,
 
+    #[error("that isn't a valid Android app name")]
+    InvalidAppName,
+
     #[error("the Recycle Bin is turned off for this vault, so DLOCK won't delete entries (turn it on in KeePassXC: Database → Database Settings → General)")]
     RecycleBinDisabled,
 
@@ -85,6 +90,18 @@ pub enum VaultError {
 
     #[error("import: {0}")]
     Import(#[from] ImportError),
+
+    #[error("sync: {0}")]
+    Merge(#[from] MergeError),
+
+    #[error("first sync: {0}")]
+    Join(#[from] JoinError),
+}
+
+/// Whether `bytes` start like a KeePass KDBX file (its two signature numbers). Checks a received
+/// vault file before it's stored; only the master password can tell if it really opens.
+pub fn looks_like_kdbx(bytes: &[u8]) -> bool {
+    bytes.starts_with(&[0x03, 0xD9, 0xA2, 0x9A, 0x67, 0xFB, 0x4B, 0xB5])
 }
 
 /// A new, empty vault: KDBX 4.1, AES-256, Argon2id, recycle bin enabled.

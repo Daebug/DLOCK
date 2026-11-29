@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-auto-type-status"
+description = "Enables the auto_type_status command without any pre-configured scope."
+commands.allow = ["auto_type_status"]
+
+[[permission]]
+identifier = "deny-auto-type-status"
+description = "Denies the auto_type_status command without any pre-configured scope."
+commands.deny = ["auto_type_status"]

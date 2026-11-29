@@ -1,12 +1,13 @@
 //! Commands the UI can call. All are `async` so they never run on the main (UI) thread, and the
 //! slow ones (Argon2 key derivation) run on a blocking-task thread.
 
-use std::sync::{Mutex, MutexGuard};
+use std::sync::MutexGuard;
 
 use dlock_core::entries::{self, EntryDetails, EntryInput, EntrySummary, OtpCodeRow};
 use dlock_core::generator::{self, GeneratorOptions};
 use dlock_core::qr;
 use dlock_core::session::Session;
+use dlock_core::settings::Settings;
 use dlock_core::totp::{self, OtpCode};
 use dlock_core::vault::{KdfParams, VaultError};
 use dlock_core::SecretString;
@@ -16,14 +17,15 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
 use crate::clipboard;
-use crate::import::ImportState;
+use crate::shared::SharedSession;
 
-/// The app's single vault session, shared by all commands.
-pub struct VaultState(pub Mutex<Session>);
+/// The process's vault session ([`shared::SESSION`]), as seen by the commands.
+pub struct VaultState(pub &'static SharedSession);
 
 impl VaultState {
+    /// The session, locked first if its auto-lock time is up.
     pub(crate) fn session(&self) -> Result<MutexGuard<'_, Session>, String> {
-        self.0.lock().map_err(|_| "internal error: vault state is unavailable".to_string())
+        self.0.session()
     }
 }
 
@@ -59,14 +61,27 @@ pub async fn unlock_vault(app: AppHandle, password: String) -> Result<(), String
     run_blocking(app, move |session| session.unlock(SecretString::from(password))).await
 }
 
-/// Locks the vault, forgets a CSV chosen for import, and clears the clipboard if it still holds
-/// something DLOCK copied.
+/// Locks the vault; the lock hook set up in `lib.rs` then forgets a CSV chosen for import and
+/// clears the clipboard if it still holds something DLOCK copied.
 #[tauri::command]
-pub async fn lock_vault(app: AppHandle, state: State<'_, VaultState>) -> Result<(), String> {
-    state.session()?.lock();
-    app.state::<ImportState>().clear();
-    clipboard::clear_copy(&app, None);
-    Ok(())
+pub async fn lock_vault(state: State<'_, VaultState>) -> Result<(), String> {
+    state.0.lock()
+}
+
+/// The user touched or typed in DLOCK; restarts the inactivity time.
+#[tauri::command]
+pub async fn note_activity(state: State<'_, VaultState>) -> Result<(), String> {
+    state.0.note_activity()
+}
+
+#[tauri::command]
+pub async fn get_settings(state: State<'_, VaultState>) -> Result<Settings, String> {
+    state.0.settings()
+}
+
+#[tauri::command]
+pub async fn save_settings(state: State<'_, VaultState>, settings: Settings) -> Result<(), String> {
+    state.0.save_settings(settings)
 }
 
 #[tauri::command]
@@ -165,18 +180,20 @@ pub async fn copy_field(
     Ok(clipboard::CLEAR_AFTER.as_secs())
 }
 
-/// Reads the 2FA link from a QR-code picture or camera frame (PNG or JPEG) sent as base64 text;
-/// `None` when it shows no QR code (the live scanner then tries the next frame). Doesn't touch
-/// the vault.
+/// Reads the 2FA link (or, with `pairing`, the laptop's pairing code) from a QR-code picture or
+/// camera frame (PNG or JPEG) sent as base64 text; `None` when it shows no QR code (the live
+/// scanner then tries the next frame). Doesn't touch the vault.
 #[tauri::command]
-pub async fn decode_qr_image(picture: String) -> Result<Option<String>, String> {
-    tauri::async_runtime::spawn_blocking(move || read_qr(&picture))
+pub async fn decode_qr_image(picture: String, pairing: Option<bool>) -> Result<Option<String>, String> {
+    let pairing = pairing.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || read_qr(&picture, pairing))
         .await
         .map_err(|_| "internal error: the task stopped unexpectedly".to_string())?
 }
 
-fn read_qr(base64_text: &str) -> Result<Option<String>, String> {
-    match qr::decode_qr(&picture_bytes(base64_text)?) {
+fn read_qr(base64_text: &str, pairing: bool) -> Result<Option<String>, String> {
+    let bytes = picture_bytes(base64_text)?;
+    match if pairing { qr::decode_pairing_qr(&bytes) } else { qr::decode_qr(&bytes) } {
         Ok(link) => Ok(Some(link)),
         Err(qr::QrError::NoQrFound) => Ok(None),
         Err(err) => Err(err.to_string()),
@@ -228,13 +245,13 @@ mod tests {
     fn read_qr_reports_a_picture_without_qr_code_as_none() {
         // An 8×8 white PNG.
         let blank = "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAAAAADhZOFXAAAADklEQVR4nGP4DwUMlDEA98A/wbI0QbsAAAAASUVORK5CYII=";
-        assert_eq!(read_qr(blank), Ok(None));
+        assert_eq!(read_qr(blank, false), Ok(None));
     }
 
     #[test]
     fn read_qr_reports_other_problems_as_errors() {
-        assert_eq!(read_qr("bm90IGEgcGljdHVyZQ=="), Err(qr::QrError::UnsupportedImage.to_string()));
-        assert!(read_qr("not base64!").is_err());
+        assert_eq!(read_qr("bm90IGEgcGljdHVyZQ==", true), Err(qr::QrError::UnsupportedImage.to_string()));
+        assert!(read_qr("not base64!", false).is_err());
     }
 
     #[test]

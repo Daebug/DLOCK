@@ -10,7 +10,10 @@
     <!-- AndroidTV support -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
 
+    <!-- allowBackup="false": Android never copies DLOCK's data (the encrypted vault, settings) to
+         Google's cloud backup. Moving to a new phone by cable/Wi-Fi transfer still works. -->
     <application
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:theme="@style/Theme.dlock"

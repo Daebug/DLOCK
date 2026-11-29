@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-after-master-unlock"
+description = "Enables the after_master_unlock command without any pre-configured scope."
+commands.allow = ["after_master_unlock"]
+
+[[permission]]
+identifier = "deny-after-master-unlock"
+description = "Denies the after_master_unlock command without any pre-configured scope."
+commands.deny = ["after_master_unlock"]

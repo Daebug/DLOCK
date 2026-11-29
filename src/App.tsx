@@ -1,19 +1,30 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import "./App.css";
+import { ACTIVITY_REPORT_INTERVAL_MS, throttle } from "./activity";
+import { cancelAutoType, onAutoTypeRequest, pendingAutoType } from "./autoType";
+import { AutoTypePicker } from "./AutoTypePicker";
+import { BrowserApproval } from "./BrowserApproval";
 import { Section, SortOrder } from "./entries";
 import { EntryDetails } from "./EntryDetails";
 import { EntryForm } from "./EntryForm";
 import { EntryList } from "./EntryList";
 import { ImportScreen } from "./ImportScreen";
 import { LeftoverCsvWarning } from "./LeftoverCsvWarning";
+import { NewDeviceSetup } from "./NewDeviceSetup";
 import { checkNewPassword } from "./passwordCheck";
 import { isAndroid } from "./platform";
+import { afterMasterUnlock, QUICK_UNLOCK_NAME, quickUnlock, quickUnlockStatus } from "./quickUnlock";
+import { SettingsScreen } from "./SettingsScreen";
+import { onVaultSynced, summaryText } from "./sync";
+import { useNotice } from "./useNotice";
 import {
   createVault,
   getVaultStatus,
   importLeftover,
   LeftoverCsv,
   lockVault,
+  noteActivity,
+  onVaultLocked,
   unlockVault,
   VaultStatus,
 } from "./vault";
@@ -23,7 +34,8 @@ type View =
   | { kind: "list" }
   | { kind: "details"; id: string }
   | { kind: "form"; id: string | null }
-  | { kind: "import" };
+  | { kind: "import" }
+  | { kind: "settings" };
 
 const LIST: View = { kind: "list" };
 
@@ -34,21 +46,101 @@ function App() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState<View>(LIST);
+  // No vault yet: get it from a paired device instead of creating one.
+  const [receiving, setReceiving] = useState(false);
+  // Laptop: a phone synced; the entry list reloads (its key changes) and a notice says what changed.
+  const [syncCount, setSyncCount] = useState(0);
+  const [syncNotice, setSyncNotice] = useNotice();
   // Kept here, not in the list, so they survive opening an entry and going back.
   const [section, setSection] = useState<Section>("all");
   const [query, setQuery] = useState("");
   const [sortOrder, setSortOrder] = useState<SortOrder>("title");
   const [leftoverCsv, setLeftoverCsv] = useState<LeftoverCsv | null>(null);
+  // Windows: title of the window waiting for auto-type (kept while locked, shown after unlocking).
+  const [autoTypeTitle, setAutoTypeTitle] = useState<string | null>(null);
+  // Fingerprint (Android) / Windows Hello unlock can be used now (shows the unlock-screen button).
+  const [fingerprintReady, setFingerprintReady] = useState(false);
+  // The fingerprint prompt opens by itself at most once while the vault stays locked, so
+  // cancelling it doesn't bring it back (also stops StrictMode's double effects prompting twice).
+  const fingerprintOffered = useRef(false);
 
   /** Checks whether an imported CSV is still on disk (on launch and after importing/deleting). */
   function checkLeftoverCsv() {
     importLeftover().then(setLeftoverCsv, (err) => setError(String(err)));
   }
 
+  /**
+   * Re-reads the vault status and, while locked, whether quick unlock (fingerprint / Windows Hello)
+   * is ready. With `offerFingerprint`, opens its prompt if it hasn't been offered yet.
+   */
+  async function refreshStatus(offerFingerprint = false) {
+    try {
+      const next = await getVaultStatus();
+      setStatus(next);
+      if (!next.exists || next.unlocked) return;
+      const ready = (await quickUnlockStatus()).state === "ready";
+      setFingerprintReady(ready);
+      if (ready && offerFingerprint && !fingerprintOffered.current && document.visibilityState === "visible") {
+        fingerprintOffered.current = true;
+        handleFingerprint();
+      }
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  /** Back to the entry list with search and sort reset; also drops any revealed password. */
+  function resetView() {
+    setView(LIST);
+    setSection("all");
+    setQuery("");
+    setSortOrder("title");
+  }
+
   useEffect(() => {
-    getVaultStatus().then(setStatus, (err) => setError(String(err)));
+    void refreshStatus(true);
     checkLeftoverCsv();
+    const stopAutoType = isAndroid ? null : onAutoTypeRequest(setAutoTypeTitle);
+    if (!isAndroid) pendingAutoType().then(setAutoTypeTitle, (err) => setError(String(err)));
+
+    const stopSynced = isAndroid
+      ? null
+      : onVaultSynced((notice) => {
+          setSyncCount((count) => count + 1);
+          setSyncNotice(`Synced with ${notice.device}: ${summaryText(notice.summary)}.`);
+        });
+    // Locked by auto-lock or Android (screen off): show the unlock screen.
+    const unlisten = onVaultLocked(() => {
+      resetView();
+      void refreshStatus();
+    });
+    // Coming back to DLOCK: the vault may have been locked (or unlocked by autofill) meanwhile.
+    function handleVisibility() {
+      if (document.visibilityState === "visible") void refreshStatus(true);
+    }
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      void unlisten.then((stop) => stop());
+      void stopAutoType?.then((stop) => stop());
+      void stopSynced?.then((stop) => stop());
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
   }, []);
+
+  // While unlocked, taps and key presses restart the auto-lock's inactivity time.
+  const unlocked = status?.unlocked ?? false;
+  useEffect(() => {
+    if (!unlocked) return;
+    fingerprintOffered.current = false;
+    // A failed report only means the vault may lock a little earlier.
+    const onActivity = throttle(() => void noteActivity().catch(() => {}), ACTIVITY_REPORT_INTERVAL_MS);
+    window.addEventListener("pointerdown", onActivity, true);
+    window.addEventListener("keydown", onActivity, true);
+    return () => {
+      window.removeEventListener("pointerdown", onActivity, true);
+      window.removeEventListener("keydown", onActivity, true);
+    };
+  }, [unlocked]);
 
   /** Runs a vault command, then refreshes the status. Typed passwords are always cleared. */
   async function run(action: () => Promise<void>) {
@@ -56,7 +148,7 @@ function App() {
     setError(null);
     try {
       await action();
-      setStatus(await getVaultStatus());
+      await refreshStatus();
     } catch (err) {
       setError(String(err));
     } finally {
@@ -80,15 +172,22 @@ function App() {
 
   function handleUnlock(event: FormEvent) {
     event.preventDefault();
-    void run(() => unlockVault(password));
+    void run(async () => {
+      await unlockVault(password);
+      // Restarts quick unlock's N days, or asks for a fingerprint / Windows Hello once to turn it
+      // on again. The vault is already unlocked, so a problem here is only reported.
+      await afterMasterUnlock().catch((err) => setError(String(err)));
+    });
   }
 
-  /** Closing the open entry or form first also drops any revealed password. */
+  function handleFingerprint() {
+    void run(async () => {
+      await quickUnlock();
+    });
+  }
+
   function handleLock() {
-    setView(LIST);
-    setSection("all");
-    setQuery("");
-    setSortOrder("title");
+    resetView();
     void run(lockVault);
   }
 
@@ -106,7 +205,18 @@ function App() {
       <h1>DLOCK</h1>
       {leftoverCsv && <LeftoverCsvWarning leftover={leftoverCsv} onDeleted={checkLeftoverCsv} />}
 
-      {status.unlocked ? (
+      {status.unlocked && !isAndroid && <BrowserApproval />}
+
+      {status.unlocked && autoTypeTitle !== null ? (
+        <AutoTypePicker
+          windowTitle={autoTypeTitle}
+          onDone={() => setAutoTypeTitle(null)}
+          onCancel={() => {
+            setAutoTypeTitle(null);
+            void cancelAutoType().catch((err) => setError(String(err)));
+          }}
+        />
+      ) : status.unlocked ? (
         <div className="vault-view">
           <div className="toolbar">
             {/* Import reads a file by path, which Android's file picker doesn't give (see import.rs). */}
@@ -124,6 +234,16 @@ function App() {
               <button
                 type="button"
                 className="secondary-button"
+                onClick={() => setView({ kind: "settings" })}
+                disabled={busy}
+              >
+                Settings
+              </button>
+            )}
+            {view.kind === "list" && (
+              <button
+                type="button"
+                className="secondary-button"
                 onClick={() => setView({ kind: "form", id: null })}
                 disabled={busy}
               >
@@ -134,8 +254,10 @@ function App() {
               {busy ? "Working…" : "Lock"}
             </button>
           </div>
+          {syncNotice && <p className="hint">{syncNotice}</p>}
           {view.kind === "list" && (
             <EntryList
+              key={syncCount}
               section={section}
               onSectionChange={setSection}
               query={query}
@@ -162,6 +284,7 @@ function App() {
               onCancel={() => setView(view.id === null ? LIST : { kind: "details", id: view.id })}
             />
           )}
+          {view.kind === "settings" && <SettingsScreen onClose={() => setView(LIST)} />}
           {view.kind === "import" && (
             <ImportScreen
               onClose={() => setView(LIST)}
@@ -170,6 +293,14 @@ function App() {
             />
           )}
         </div>
+      ) : !status.exists && receiving ? (
+        <NewDeviceSetup
+          onDone={() => {
+            setReceiving(false);
+            void refreshStatus();
+          }}
+          onCancel={() => setReceiving(false)}
+        />
       ) : (
         <form className="vault-form" onSubmit={status.exists ? handleUnlock : handleCreate}>
           <h2>{status.exists ? "Unlock vault" : "Create vault"}</h2>
@@ -185,6 +316,16 @@ function App() {
           <button type="submit" disabled={busy}>
             {busy ? "Working…" : status.exists ? "Unlock" : "Create vault"}
           </button>
+          {!status.exists && (
+            <button type="button" className="secondary-button" onClick={() => setReceiving(true)} disabled={busy}>
+              {isAndroid ? "Get my vault from the laptop" : "Receive my vault from a phone"}
+            </button>
+          )}
+          {status.exists && fingerprintReady && (
+            <button type="button" className="secondary-button" onClick={handleFingerprint} disabled={busy}>
+              Unlock with {QUICK_UNLOCK_NAME}
+            </button>
+          )}
         </form>
       )}
 
