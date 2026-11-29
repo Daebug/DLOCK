@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "DLOCK",
+  "version": "0.1.0",
+  "description": "Fills passwords and 2FA codes from the DLOCK app on this PC.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAv9swDxIW6S83sGTZNBrqMjVjM8c95usovSwyrVIVTbJ3fuGcc/9h/9xUlXhHq/oG77jrXKviyVDXKqKfwYvdGPpiMKfVwplfgY+kdskVYdftSLY6VsHFshPpUFY1fFolDx3yYxeoFV4b64Dh21TtEXezD+MxcOWI0wpK2hmmEv2CPPVSvu6CHAGGbcesOIFX8xct0J9AasCeg/NkzCWfDgoKB1cvJPizNj/OYxHXtXuu/ToLD7cRW0NWdvzyi0FskDBCt+ihGpxHLUEwmPtg/ngb3g7kNOZ6yOfDVvV4dqbfam05kobyIrL64G5OGbX58/a/9AtlhYhlctgJqHunJQIDAQAB",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "nativeMessaging",
+    "storage"
+  ],
+  "action": {
+    "default_title": "DLOCK",
+    "default_popup": "popup.html"
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+L"
+      },
+      "description": "Open DLOCK"
+    }
+  }
+}

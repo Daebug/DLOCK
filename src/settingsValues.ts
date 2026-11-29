@@ -1,7 +1,7 @@
 /** Choices offered for "Lock after inactivity", in minutes (Rust allows 1–60). */
 export const IDLE_LOCK_MINUTES = [1, 2, 5, 10, 15, 30, 60];
 
-/** Choices offered for "Lock when DLOCK is in the background", in seconds (Rust allows 0–300). */
+/** Choices for "Lock when DLOCK is in the background / minimised", in seconds (Rust allows 0–300). */
 export const BACKGROUND_LOCK_SECONDS = [0, 30, 60, 300];
 
 /** Choices offered for "Ask for the master password every", in days (Rust allows 1–30). */

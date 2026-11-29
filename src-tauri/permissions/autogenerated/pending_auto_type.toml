@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pending-auto-type"
+description = "Enables the pending_auto_type command without any pre-configured scope."
+commands.allow = ["pending_auto_type"]
+
+[[permission]]
+identifier = "deny-pending-auto-type"
+description = "Denies the pending_auto_type command without any pre-configured scope."
+commands.deny = ["pending_auto_type"]

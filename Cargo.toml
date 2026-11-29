@@ -1,5 +1,5 @@
 [workspace]
-members = ["src-tauri", "crates/dlock-core", "plugins/tauri-plugin-dlock-android"]
+members = ["src-tauri", "crates/dlock-core", "plugins/tauri-plugin-dlock-android", "native-host"]
 resolver = "3"
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

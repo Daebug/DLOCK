@@ -1,0 +1,9 @@
+[package]
+name = "dlock-native-host"
+version = "0.1.0"
+description = "DLOCK native messaging host: relays the browser extension's messages to the DLOCK app"
+edition = "2024"
+publish = false
+
+# Standard library only: the host just passes messages between the browser and DLOCK.
+[dependencies]

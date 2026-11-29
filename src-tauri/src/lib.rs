@@ -5,6 +5,16 @@ mod shared;
 
 #[cfg(target_os = "android")]
 mod android_bridge;
+#[cfg(windows)]
+mod autotype;
+#[cfg(windows)]
+mod browser;
+#[cfg(windows)]
+mod browser_pipe;
+#[cfg(windows)]
+mod windows_events;
+#[cfg(windows)]
+mod windows_hello;
 
 use clipboard::ClipboardState;
 use commands::VaultState;
@@ -44,6 +54,18 @@ pub fn run() {
                 let _ = handle.emit(VAULT_LOCKED_EVENT, ());
             });
             shared::SESSION.start_checker();
+            #[cfg(windows)]
+            {
+                app.manage(browser::Browsers::load(dir.join(browser::BROWSERS_FILE_NAME)));
+                app.manage(windows_hello::HelloState::default());
+                app.manage(autotype::AutoTypeState::default());
+                if let Some(window) = app.get_webview_window("main") {
+                    let hwnd = window.hwnd()?;
+                    windows_events::watch(hwnd);
+                    autotype::register(app.handle(), hwnd);
+                }
+                browser_pipe::start(app.handle().clone());
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -71,6 +93,32 @@ pub fn run() {
             import::cancel_import,
             import::import_leftover,
             import::delete_import_file,
+            #[cfg(windows)]
+            browser::pending_browser_approval,
+            #[cfg(windows)]
+            browser::answer_browser_approval,
+            #[cfg(windows)]
+            browser::list_browsers,
+            #[cfg(windows)]
+            browser::remove_browser,
+            #[cfg(windows)]
+            windows_hello::quick_unlock_status,
+            #[cfg(windows)]
+            windows_hello::quick_unlock,
+            #[cfg(windows)]
+            windows_hello::enable_quick_unlock,
+            #[cfg(windows)]
+            windows_hello::disable_quick_unlock,
+            #[cfg(windows)]
+            windows_hello::after_master_unlock,
+            #[cfg(windows)]
+            autotype::auto_type_status,
+            #[cfg(windows)]
+            autotype::pending_auto_type,
+            #[cfg(windows)]
+            autotype::cancel_auto_type,
+            #[cfg(windows)]
+            autotype::auto_type,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

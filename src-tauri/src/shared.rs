@@ -203,13 +203,14 @@ impl SharedSession {
         self.update_auto_lock(|auto_lock, now| auto_lock.went_to_background(now))
     }
 
-    /// DLOCK is visible again. If its background time ran out while Android kept it frozen, it
-    /// locks now.
+    /// DLOCK is visible again (Android) or restored (Windows). If its background time ran out while
+    /// Android kept it frozen, it locks now.
     pub fn came_to_foreground(&self) -> Result<(), String> {
         self.update_auto_lock(|auto_lock, _| auto_lock.came_to_foreground())
     }
 
-    /// The phone's screen turned off: locks if the setting says so.
+    /// The phone's screen turned off, or Windows locked or is going to sleep: locks if the setting
+    /// says so.
     pub fn screen_turned_off(&self) -> Result<(), String> {
         if self.settings()?.lock_on_screen_off {
             self.lock()?;
@@ -491,6 +492,15 @@ mod tests {
         shared.came_to_foreground().unwrap();
         shared.unlock(PASSWORD.into()).unwrap();
         shared.check_auto_lock(later(4)).unwrap();
+        assert!(shared.is_unlocked().unwrap());
+    }
+
+    #[test]
+    fn coming_back_before_the_background_time_keeps_it_unlocked() {
+        let shared = unlocked("back_in_time");
+        shared.went_to_background().unwrap();
+        shared.came_to_foreground().unwrap();
+        shared.check_auto_lock(later(2)).unwrap();
         assert!(shared.is_unlocked().unwrap());
     }
 

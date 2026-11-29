@@ -1,11 +1,12 @@
-//! Android autofill: finding form fields, matching entries, fill values and "Remember for this
-//! app". All data here is fake.
+//! Autofill (Android and the desktop browser extension): finding form fields, matching entries,
+//! fill values and "Remember for this app". All data here is fake.
 
 mod common;
 
 use common::{fast_kdf, PASSWORD};
 use dlock_core::autofill::{
-    chooser_list, classify, fill_values, find_matches, remember_app, FieldInfo, FormFields, MatchRequest,
+    chooser_list, classify, entry_matches_web, fill_values, find_matches, find_web_matches, remember_app,
+    web_page_host, FieldInfo, FormFields, MatchRequest,
 };
 use dlock_core::entries::{delete_entry, list_entries};
 use dlock_core::vault::{self, VaultError};
@@ -186,11 +187,30 @@ fn web_domains_from_other_apps_are_ignored() {
 }
 
 #[test]
+fn desktop_pages_match_like_android_browsers() {
+    let mut db = vault::new_database(&fast_kdf());
+    let main = add(&mut db, "Main URL", &[(fields::URL, "https://www.example.com/login")]);
+    add(&mut db, "KeePassDX extra URL", &[("URL_1", "https://example.com")]);
+    add(&mut db, "App only", &[("AndroidApp", "com.example.app"), (fields::URL, "androidapp://com.example.app")]);
+    let lookalike = add(&mut db, "Lookalike", &[(fields::URL, "https://example.com.evil.net")]);
+
+    let page = web_page_host("https://accounts.example.com/signin?next=/").expect("web page");
+    let titles: Vec<String> = find_web_matches(&db, &page).into_iter().map(|entry| entry.title).collect();
+    assert_eq!(titles, ["KeePassDX extra URL", "Main URL"]);
+    assert!(entry_matches_web(&db, &main, &page).unwrap());
+    assert!(!entry_matches_web(&db, &lookalike, &page).unwrap());
+    assert!(matches!(entry_matches_web(&db, "missing", &page), Err(VaultError::EntryNotFound)));
+}
+
+#[test]
 fn deleted_entries_are_never_offered() {
     let mut db = vault::new_database(&fast_kdf());
     let id = add(&mut db, "Deleted", &[("AndroidApp", "com.example.app")]);
+    let web = add(&mut db, "Deleted site", &[(fields::URL, "https://example.com")]);
     delete_entry(&mut db, &id).expect("delete");
+    delete_entry(&mut db, &web).expect("delete");
     assert!(titles_for(&db, "com.example.app", None).is_empty());
+    assert!(find_web_matches(&db, "example.com").is_empty());
     assert!(chooser_list(&db).is_empty());
 }
 

@@ -1,15 +1,15 @@
 import { useEffect, useState } from "react";
+import { autofillStatus, AutofillStatus, openAutofillSettings, requestNotifications } from "./androidPlugin";
+import { autoTypeStatus, AutoTypeStatus } from "./autoType";
+import { BrowsersStatus, listBrowsers, removeBrowser } from "./browsers";
+import { isAndroid } from "./platform";
 import {
-  autofillStatus,
-  AutofillStatus,
   disableQuickUnlock,
   enableQuickUnlock,
-  openAutofillSettings,
+  QUICK_UNLOCK_NAME,
   quickUnlockStatus,
   QuickUnlockStatus,
-  requestNotifications,
-} from "./androidPlugin";
-import { isAndroid } from "./platform";
+} from "./quickUnlock";
 import {
   BACKGROUND_LOCK_SECONDS,
   choicesWith,
@@ -30,13 +30,19 @@ export function SettingsScreen({ onClose }: SettingsScreenProps) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [fingerprint, setFingerprint] = useState<QuickUnlockStatus | null>(null);
   const [autofill, setAutofill] = useState<AutofillStatus | null>(null);
+  const [browsers, setBrowsers] = useState<BrowsersStatus | null>(null);
+  const [autoType, setAutoType] = useState<AutoTypeStatus | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     getSettings().then(setSettings, (err) => setError(String(err)));
-    if (!isAndroid) return;
     quickUnlockStatus().then(setFingerprint, (err) => setError(String(err)));
+    if (!isAndroid) {
+      listBrowsers().then(setBrowsers, (err) => setError(String(err)));
+      autoTypeStatus().then(setAutoType, (err) => setError(String(err)));
+      return;
+    }
     const refreshAutofill = () => autofillStatus().then(setAutofill, (err) => setError(String(err)));
     void refreshAutofill();
     // Coming back from Android's settings: show what changed there.
@@ -56,6 +62,19 @@ export function SettingsScreen({ onClose }: SettingsScreenProps) {
     }
   }
 
+  async function forgetBrowser(keyHash: string) {
+    setSaving(true);
+    setError(null);
+    try {
+      await removeBrowser(keyHash);
+      setBrowsers(await listBrowsers());
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function change(next: Settings) {
     const previous = settings;
     setSettings(next);
@@ -72,8 +91,9 @@ export function SettingsScreen({ onClose }: SettingsScreenProps) {
   }
 
   /**
-   * Turning on asks for a fingerprint first (which saves the encrypted master password) and only
-   * then saves the setting; turning off saves the setting, then deletes the saved copy and key.
+   * Turning on asks for a fingerprint / Windows Hello first (which keeps the encrypted master
+   * password) and only then saves the setting; turning off saves the setting, then deletes the
+   * encrypted copy and key.
    */
   async function changeFingerprint(on: boolean) {
     if (!settings) return;
@@ -126,35 +146,31 @@ export function SettingsScreen({ onClose }: SettingsScreenProps) {
             </select>
           </label>
 
-          {isAndroid && (
-            <>
-              <label className="field">
-                Lock when DLOCK is in the background
-                <select
-                  value={settings.backgroundLockSeconds}
-                  onChange={(event) =>
-                    void change({ ...settings, backgroundLockSeconds: Number(event.target.value) })
-                  }
-                  disabled={saving}
-                >
-                  {choicesWith(BACKGROUND_LOCK_SECONDS, settings.backgroundLockSeconds).map((seconds) => (
-                    <option key={seconds} value={seconds}>
-                      {secondsLabel(seconds)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="checkbox">
-                <input
-                  type="checkbox"
-                  checked={settings.lockOnScreenOff}
-                  onChange={(event) => void change({ ...settings, lockOnScreenOff: event.target.checked })}
-                  disabled={saving}
-                />
-                Lock when the screen turns off
-              </label>
-            </>
-          )}
+          <label className="field">
+            {isAndroid ? "Lock when DLOCK is in the background" : "Lock when DLOCK is minimised"}
+            <select
+              value={settings.backgroundLockSeconds}
+              onChange={(event) =>
+                void change({ ...settings, backgroundLockSeconds: Number(event.target.value) })
+              }
+              disabled={saving}
+            >
+              {choicesWith(BACKGROUND_LOCK_SECONDS, settings.backgroundLockSeconds).map((seconds) => (
+                <option key={seconds} value={seconds}>
+                  {secondsLabel(seconds)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={settings.lockOnScreenOff}
+              onChange={(event) => void change({ ...settings, lockOnScreenOff: event.target.checked })}
+              disabled={saving}
+            />
+            {isAndroid ? "Lock when the screen turns off" : "Lock when Windows locks or goes to sleep"}
+          </label>
 
           <p className="hint">
             Locking clears DLOCK's copy from the clipboard. Settings apply to this device only.
@@ -162,9 +178,51 @@ export function SettingsScreen({ onClose }: SettingsScreenProps) {
         </section>
       )}
 
-      {settings && isAndroid && fingerprint && (
+      {browsers && (
         <section className="settings-section">
-          <h3>Fingerprint unlock</h3>
+          <h3>Browsers</h3>
+          {browsers.problem && <p className="code-error">{browsers.problem}</p>}
+          {browsers.browsers.length === 0 ? (
+            <p className="hint">No browser is connected. DLOCK asks you the first time its extension connects.</p>
+          ) : (
+            browsers.browsers.map((browser) => (
+              <div className="value-row" key={browser.keyHash}>
+                <span>
+                  {browser.name}
+                  <span className="hint"> · added {new Date(browser.added * 1000).toLocaleDateString()}</span>
+                </span>
+                <button
+                  type="button"
+                  className="link-button"
+                  onClick={() => void forgetBrowser(browser.keyHash)}
+                  disabled={saving}
+                >
+                  Remove
+                </button>
+              </div>
+            ))
+          )}
+        </section>
+      )}
+
+      {autoType && (
+        <section className="settings-section">
+          <h3>Auto-type</h3>
+          {autoType.problem ? (
+            <p className="code-error">{autoType.problem}</p>
+          ) : (
+            <p>
+              In any app, click into the username field and press <strong>{autoType.hotkey}</strong>, then pick the
+              entry: DLOCK types the username, Tab and the password.
+            </p>
+          )}
+          <p className="hint">Windows doesn't let DLOCK type into apps running as administrator.</p>
+        </section>
+      )}
+
+      {settings && fingerprint && (
+        <section className="settings-section">
+          <h3>{isAndroid ? "Fingerprint unlock" : "Windows Hello"}</h3>
           <label className="checkbox">
             <input
               type="checkbox"
@@ -172,16 +230,19 @@ export function SettingsScreen({ onClose }: SettingsScreenProps) {
               onChange={(event) => void changeFingerprint(event.target.checked)}
               disabled={saving || (!settings.quickUnlock && !fingerprint.biometric)}
             />
-            Unlock with fingerprint
+            Unlock with {QUICK_UNLOCK_NAME}
           </label>
           {!fingerprint.biometric && (
             <p className="hint">
-              Set up a fingerprint in Android's settings first. Face unlock on most phones isn't secure
-              enough to protect the vault.
+              {isAndroid
+                ? "Set up a fingerprint in Android's settings first. Face unlock on most phones isn't secure enough to protect the vault."
+                : "Set up Windows Hello (face, fingerprint or PIN) in Windows Settings → Accounts → Sign-in options first."}
             </p>
           )}
           {settings.quickUnlock && fingerprint.state === "needsMasterPassword" && (
-            <p className="hint">Fingerprint unlock works again after your next unlock with the master password.</p>
+            <p className="hint">
+              Unlock with {QUICK_UNLOCK_NAME} works again after your next unlock with the master password.
+            </p>
           )}
           <label className="field">
             Ask for the master password
@@ -198,7 +259,9 @@ export function SettingsScreen({ onClose }: SettingsScreenProps) {
             </select>
           </label>
           <p className="hint">
-            The master password is also needed after the phone restarts and when fingerprints change.
+            {isAndroid
+              ? "The master password is also needed after the phone restarts and when fingerprints change."
+              : "The master password is also needed every time DLOCK starts. Turning this on asks Windows Hello two or three times, to set it up and check it can protect the vault on this PC."}
           </p>
         </section>
       )}

@@ -1,7 +1,9 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import "./App.css";
 import { ACTIVITY_REPORT_INTERVAL_MS, throttle } from "./activity";
-import { afterMasterUnlock, quickUnlock, quickUnlockStatus } from "./androidPlugin";
+import { cancelAutoType, onAutoTypeRequest, pendingAutoType } from "./autoType";
+import { AutoTypePicker } from "./AutoTypePicker";
+import { BrowserApproval } from "./BrowserApproval";
 import { Section, SortOrder } from "./entries";
 import { EntryDetails } from "./EntryDetails";
 import { EntryForm } from "./EntryForm";
@@ -10,6 +12,7 @@ import { ImportScreen } from "./ImportScreen";
 import { LeftoverCsvWarning } from "./LeftoverCsvWarning";
 import { checkNewPassword } from "./passwordCheck";
 import { isAndroid } from "./platform";
+import { afterMasterUnlock, QUICK_UNLOCK_NAME, quickUnlock, quickUnlockStatus } from "./quickUnlock";
 import { SettingsScreen } from "./SettingsScreen";
 import {
   createVault,
@@ -45,7 +48,9 @@ function App() {
   const [query, setQuery] = useState("");
   const [sortOrder, setSortOrder] = useState<SortOrder>("title");
   const [leftoverCsv, setLeftoverCsv] = useState<LeftoverCsv | null>(null);
-  // Android: fingerprint unlock can be used now (shows the button on the unlock screen).
+  // Windows: title of the window waiting for auto-type (kept while locked, shown after unlocking).
+  const [autoTypeTitle, setAutoTypeTitle] = useState<string | null>(null);
+  // Fingerprint (Android) / Windows Hello unlock can be used now (shows the unlock-screen button).
   const [fingerprintReady, setFingerprintReady] = useState(false);
   // The fingerprint prompt opens by itself at most once while the vault stays locked, so
   // cancelling it doesn't bring it back (also stops StrictMode's double effects prompting twice).
@@ -57,14 +62,14 @@ function App() {
   }
 
   /**
-   * Re-reads the vault status and, on Android while locked, whether fingerprint unlock is ready.
-   * With `offerFingerprint`, opens the fingerprint prompt if it hasn't been offered yet.
+   * Re-reads the vault status and, while locked, whether quick unlock (fingerprint / Windows Hello)
+   * is ready. With `offerFingerprint`, opens its prompt if it hasn't been offered yet.
    */
   async function refreshStatus(offerFingerprint = false) {
     try {
       const next = await getVaultStatus();
       setStatus(next);
-      if (!isAndroid || !next.exists || next.unlocked) return;
+      if (!next.exists || next.unlocked) return;
       const ready = (await quickUnlockStatus()).state === "ready";
       setFingerprintReady(ready);
       if (ready && offerFingerprint && !fingerprintOffered.current && document.visibilityState === "visible") {
@@ -87,6 +92,8 @@ function App() {
   useEffect(() => {
     void refreshStatus(true);
     checkLeftoverCsv();
+    const stopAutoType = isAndroid ? null : onAutoTypeRequest(setAutoTypeTitle);
+    if (!isAndroid) pendingAutoType().then(setAutoTypeTitle, (err) => setError(String(err)));
 
     // Locked by auto-lock or Android (screen off): show the unlock screen.
     const unlisten = onVaultLocked(() => {
@@ -100,6 +107,7 @@ function App() {
     document.addEventListener("visibilitychange", handleVisibility);
     return () => {
       void unlisten.then((stop) => stop());
+      void stopAutoType?.then((stop) => stop());
       document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, []);
@@ -151,9 +159,9 @@ function App() {
     event.preventDefault();
     void run(async () => {
       await unlockVault(password);
-      // Restarts fingerprint unlock's N days, or asks for a fingerprint after a reboot. The vault
-      // is already unlocked, so a problem here is only reported.
-      if (isAndroid) await afterMasterUnlock().catch((err) => setError(String(err)));
+      // Restarts quick unlock's N days, or asks for a fingerprint / Windows Hello once to turn it
+      // on again. The vault is already unlocked, so a problem here is only reported.
+      await afterMasterUnlock().catch((err) => setError(String(err)));
     });
   }
 
@@ -182,7 +190,18 @@ function App() {
       <h1>DLOCK</h1>
       {leftoverCsv && <LeftoverCsvWarning leftover={leftoverCsv} onDeleted={checkLeftoverCsv} />}
 
-      {status.unlocked ? (
+      {status.unlocked && !isAndroid && <BrowserApproval />}
+
+      {status.unlocked && autoTypeTitle !== null ? (
+        <AutoTypePicker
+          windowTitle={autoTypeTitle}
+          onDone={() => setAutoTypeTitle(null)}
+          onCancel={() => {
+            setAutoTypeTitle(null);
+            void cancelAutoType().catch((err) => setError(String(err)));
+          }}
+        />
+      ) : status.unlocked ? (
         <div className="vault-view">
           <div className="toolbar">
             {/* Import reads a file by path, which Android's file picker doesn't give (see import.rs). */}
@@ -274,7 +293,7 @@ function App() {
           </button>
           {status.exists && fingerprintReady && (
             <button type="button" className="secondary-button" onClick={handleFingerprint} disabled={busy}>
-              Unlock with fingerprint
+              Unlock with {QUICK_UNLOCK_NAME}
             </button>
           )}
         </form>

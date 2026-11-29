@@ -32,6 +32,32 @@ tauri-plugin-dialog = "2"
 # DLOCK's Android-only parts in Kotlin (screen protection, quick unlock, autofill); no-op on Windows.
 tauri-plugin-dlock-android = { path = "../plugins/tauri-plugin-dlock-android" }
 
+[target.'cfg(windows)'.dependencies]
+# Windows messages for auto-lock (Windows locks, sleep, minimise), the browser pipe's access rules,
+# Windows Hello (KeyCredentialManager) and auto-type (hotkey, SendInput); same version Tauri uses.
+windows = { version = "0.62", features = [
+    "Foundation",
+    "Security_Credentials",
+    "Security_Cryptography",
+    "Storage_Streams",
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_System_Power",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Threading",
+    "Win32_System_WinRT",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+# Named pipe to the browser extension's native messaging host; Tauri's own async runtime.
+tokio = { version = "1", features = ["net", "io-util"] }
+# Fingerprints of approved browser keys (only hashes are stored); keepass already uses this version.
+sha2 = "0.11"
+# Windows Hello quick unlock: encrypts the master password in memory (RustCrypto, same `aes` as keepass).
+aes-gcm = { version = "0.11", features = ["zeroize"] }
+
 [target.'cfg(target_os = "android")'.dependencies]
 # Lets DLOCK's Kotlin code (autofill, quick unlock) call Rust directly; same version Tauri uses.
 jni = "0.21"

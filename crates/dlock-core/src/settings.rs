@@ -21,9 +21,10 @@ pub const MASTER_PASSWORD_DAYS: std::ops::RangeInclusive<u32> = 1..=30;
 pub struct Settings {
     /// Lock after this many minutes without use.
     pub idle_lock_minutes: u32,
-    /// Lock this many seconds after DLOCK goes to the background (Android); 0 = immediately.
+    /// Lock this many seconds after DLOCK goes to the background (Android) or is minimised
+    /// (Windows); 0 = immediately.
     pub background_lock_seconds: u32,
-    /// Lock as soon as the phone's screen turns off (Android).
+    /// Lock as soon as the phone's screen turns off (Android), or Windows locks or goes to sleep.
     pub lock_on_screen_off: bool,
     /// Fingerprint unlock is wanted (Android). Whether it currently works also depends on the
     /// phone (reboot, enrolled fingerprints), which the Kotlin side checks.

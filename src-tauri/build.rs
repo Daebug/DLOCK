@@ -27,6 +27,22 @@ fn main() {
             "cancel_import",
             "import_leftover",
             "delete_import_file",
+            // Windows only (browser extension).
+            "pending_browser_approval",
+            "answer_browser_approval",
+            "list_browsers",
+            "remove_browser",
+            // Windows only (Windows Hello; Android has the same commands in its plugin).
+            "quick_unlock_status",
+            "quick_unlock",
+            "enable_quick_unlock",
+            "disable_quick_unlock",
+            "after_master_unlock",
+            // Windows only (auto-type).
+            "auto_type_status",
+            "pending_auto_type",
+            "cancel_auto_type",
+            "auto_type",
         ]),
     ))
     .expect("failed to run tauri-build");

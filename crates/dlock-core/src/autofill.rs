@@ -1,6 +1,7 @@
-//! Android autofill: which fields of a login form are the username, password and 2FA code, which
-//! entries belong to the app or website asking, and what to fill. The Kotlin autofill service
-//! sends a description of the form's fields; nothing here touches Android.
+//! Autofill: which fields of a login form are the username, password and 2FA code, which entries
+//! belong to the app or website asking, and what to fill. Used by the Android autofill service
+//! (Kotlin sends a description of the form's fields) and the desktop browser extension (which sends
+//! the page's `<input>` attributes); nothing here touches Android or a browser.
 //!
 //! An entry belongs to an app or website through any of these (KeePass-family conventions):
 //! - its URL, KeePassXC's additional URLs (`KP2A_URL…` fields) and KeePassDX's (`URL_1`, `URL_2`…);
@@ -247,26 +248,47 @@ fn contains_any(text: &str, words: &[&str]) -> bool {
 /// or DLOCK itself, gets none.
 pub fn find_matches(db: &Database, request: &MatchRequest) -> Vec<AutofillEntry> {
     let package = request.package.trim();
-    let page = if is_browser(package) {
-        match request.web_domain.as_deref().and_then(page_host) {
-            Some(host) => Some(host),
-            None => return Vec::new(),
-        }
-    } else {
-        None
-    };
+    if is_browser(package) {
+        return match request.web_domain.as_deref().and_then(page_host) {
+            Some(host) => find_web_matches(db, &host),
+            None => Vec::new(),
+        };
+    }
     let mut matches: Vec<AutofillEntry> = live_entries(db)
-        .filter(|entry| {
-            targets(entry).any(|target| match (&target, &page) {
-                (Target::Web(host), Some(page)) => host_matches(page, host),
-                (Target::App(app), None) => app == package,
-                _ => false,
-            })
-        })
+        .filter(|entry| targets(entry).any(|target| matches!(target, Target::App(app) if app == package)))
         .map(|entry| autofill_entry(&entry))
         .collect();
     sort(&mut matches);
     matches
+}
+
+/// The entries for a web page, given its host from [`web_page_host`] (desktop browser extension),
+/// sorted by title.
+pub fn find_web_matches(db: &Database, page: &str) -> Vec<AutofillEntry> {
+    let mut matches: Vec<AutofillEntry> = live_entries(db)
+        .filter(|entry| belongs_to_page(entry, page))
+        .map(|entry| autofill_entry(&entry))
+        .collect();
+    sort(&mut matches);
+    matches
+}
+
+/// Whether entry `id` belongs to the web page with host `page`: the browser extension only gets
+/// values for entries that match the page they are filled into.
+pub fn entry_matches_web(db: &Database, id: &str, page: &str) -> Result<bool, VaultError> {
+    let entry = find(db, id)?;
+    Ok(belongs_to_page(&entry, page))
+}
+
+/// The host of a page address from a desktop browser, normalised like entry hosts. Only `https:`
+/// and `http:` pages count (never `file:`, `chrome:`, extension pages…).
+pub fn web_page_host(url: &str) -> Option<String> {
+    let parsed = Url::parse(url.trim()).ok()?;
+    matches!(parsed.scheme(), "https" | "http").then(|| normalized_host(&parsed)).flatten()
+}
+
+fn belongs_to_page(entry: &Entry, page: &str) -> bool {
+    targets(entry).any(|target| matches!(target, Target::Web(host) if host_matches(page, &host)))
 }
 
 /// Every entry outside the Recycle Bin, for "Choose from DLOCK…", sorted by title.
@@ -448,6 +470,17 @@ mod tests {
         assert_eq!(page_host("WWW.Example.com").as_deref(), Some("example.com"));
         assert_eq!(page_host("accounts.example.com.").as_deref(), Some("accounts.example.com"));
         assert_eq!(page_host(""), None);
+    }
+
+    #[test]
+    fn web_page_hosts_come_only_from_web_pages() {
+        assert_eq!(web_page_host("https://www.Example.com/login?x=1").as_deref(), Some("example.com"));
+        assert_eq!(web_page_host("http://192.168.1.10:8080/").as_deref(), Some("192.168.1.10"));
+        assert_eq!(web_page_host("chrome://settings/"), None);
+        assert_eq!(web_page_host("chrome-extension://abcdefghijklmnop/popup.html"), None);
+        assert_eq!(web_page_host("file:///C:/login.html"), None);
+        assert_eq!(web_page_host("example.com"), None);
+        assert_eq!(web_page_host(""), None);
     }
 
     #[test]

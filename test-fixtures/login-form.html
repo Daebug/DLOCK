@@ -1,0 +1,18 @@
+<!doctype html>
+<!-- FAKE login page for testing DLOCK's browser extension locally (never submitted anywhere).
+     Serve with: python -m http.server 8000 --bind 127.0.0.1 --directory test-fixtures -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>DLOCK test login</title>
+  </head>
+  <body>
+    <h1>DLOCK test login</h1>
+    <form onsubmit="return false">
+      <p><label>Email <input type="email" name="email" autocomplete="username" /></label></p>
+      <p><label>Password <input type="password" name="password" autocomplete="current-password" /></label></p>
+      <p><label>2FA code <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" /></label></p>
+      <p><button type="submit">Sign in (does nothing)</button></p>
+    </form>
+  </body>
+</html>
