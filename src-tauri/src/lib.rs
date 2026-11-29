@@ -1,6 +1,8 @@
+mod breach;
 mod clipboard;
 mod commands;
 mod import;
+mod share;
 mod shared;
 mod sync;
 
@@ -19,9 +21,11 @@ mod windows_events;
 #[cfg(windows)]
 mod windows_hello;
 
+use breach::BreachState;
 use clipboard::ClipboardState;
 use commands::VaultState;
 use import::ImportState;
+use share::ShareState;
 use sync::SyncState;
 use tauri::{Emitter, Manager, RunEvent};
 use zeroizing_alloc::ZeroAlloc;
@@ -49,11 +53,16 @@ pub fn run() {
             shared::SESSION.init(&dir)?;
             app.manage(VaultState(&shared::SESSION));
             app.manage(ClipboardState::default());
+            app.manage(BreachState::default());
+            app.manage(ShareState::default());
             app.manage(ImportState::new(dir.join(IMPORT_REMINDER_FILE_NAME)));
             app.manage(SyncState::new(&dir, dir.join(shared::VAULT_FILE_NAME)));
             let handle = app.handle().clone();
             shared::SESSION.set_on_lock(move || {
                 handle.state::<ImportState>().clear();
+                handle.state::<BreachState>().clear();
+                // A share QR stops working and a received or opened share is dropped.
+                handle.state::<ShareState>().clear();
                 // A pairing QR on screen stops working, and a first-sync preview (the laptop's
                 // decrypted vault) is dropped, when the vault locks.
                 let _ = handle.state::<SyncState>().forget_pending();
@@ -93,6 +102,24 @@ pub fn run() {
             commands::create_entry,
             commands::update_entry,
             commands::delete_entry,
+            commands::list_deleted,
+            commands::restore_entry,
+            commands::purge_entry,
+            commands::empty_recently_deleted,
+            commands::security_audit,
+            breach::check_leaked_passwords,
+            breach::leaked_passwords,
+            share::prepare_share,
+            share::show_share_qr,
+            share::share_status,
+            share::scan_share_qr,
+            share::preview_share,
+            share::add_shared_entries,
+            share::cancel_share,
+            #[cfg(windows)]
+            share::save_share_file,
+            #[cfg(windows)]
+            share::open_share_file,
             commands::generate_password,
             commands::copy_field,
             commands::decode_qr_image,
@@ -102,6 +129,7 @@ pub fn run() {
             import::cancel_import,
             import::import_leftover,
             import::delete_import_file,
+            import::export_csv,
             sync::confirm_pairing,
             sync::start_pairing,
             sync::pairing_request,

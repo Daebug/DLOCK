@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-purge-entry"
+description = "Enables the purge_entry command without any pre-configured scope."
+commands.allow = ["purge_entry"]
+
+[[permission]]
+identifier = "deny-purge-entry"
+description = "Denies the purge_entry command without any pre-configured scope."
+commands.deny = ["purge_entry"]

@@ -10,6 +10,8 @@ const COMMANDS: &[&str] = &[
     "open_autofill_settings",
     "request_notifications",
     "request_local_network",
+    "passkey_status",
+    "open_passkey_settings",
 ];
 
 fn main() {

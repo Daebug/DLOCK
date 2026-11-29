@@ -67,7 +67,7 @@ export function PairLaptop({ onPaired, onCancel }: PairLaptopProps) {
           </div>
         </>
       ) : scanning ? (
-        <QrScanner pairing onFound={(qr) => void handleScanned(qr)} onCancel={() => setScanning(false)} />
+        <QrScanner kind="pairing" onFound={(qr) => void handleScanned(qr)} onCancel={() => setScanning(false)} />
       ) : (
         <>
           <label className="field">

@@ -46,9 +46,7 @@ pub async fn backup_to_drive(app: AppHandle, today: String) -> Result<Option<Str
 
 /// `DLOCK-backup-2026-11-29.kdbx`, or without the date if `today` isn't a `YYYY-MM-DD` date.
 fn backup_file_name(today: &str) -> String {
-    let is_date = today.len() == 10
-        && today.char_indices().all(|(i, c)| if i == 4 || i == 7 { c == '-' } else { c.is_ascii_digit() });
-    if is_date { format!("DLOCK-backup-{today}.kdbx") } else { "DLOCK-backup.kdbx".to_string() }
+    crate::import::dated_file_name("DLOCK-backup", today, "kdbx")
 }
 
 /// Copies the vault file to `target` and checks the copy byte for byte and by opening it.

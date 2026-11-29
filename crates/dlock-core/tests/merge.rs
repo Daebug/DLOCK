@@ -4,7 +4,7 @@
 mod common;
 
 use common::{fast_kdf, PASSWORD};
-use dlock_core::entries::{delete_entry, list_entries};
+use dlock_core::entries::{delete_entry, list_deleted, list_entries, purge_entry, restore_entry};
 use dlock_core::merge::{merge, MergeError, MergeSummary};
 use dlock_core::session::Session;
 use dlock_core::vault::{self, VaultError};
@@ -179,6 +179,55 @@ fn an_entry_deleted_for_good_elsewhere_is_removed_and_reported() {
     let summary = merge(&mut laptop, &phone).expect("merge");
     assert!(laptop.entry(id).is_none());
     assert_eq!(summary.deleted, titles(&["Bank"]));
+}
+
+#[test]
+fn deleting_for_good_in_dlock_reaches_the_other_vault() {
+    let (start, id) = base(None);
+    let mut laptop = copy(&start);
+    let mut phone = copy(&start);
+    delete_entry(&mut phone, &id.to_string()).expect("delete");
+    purge_entry(&mut phone, &id.to_string()).expect("purge");
+
+    let summary = merge(&mut laptop, &phone).expect("merge");
+    assert!(laptop.entry(id).is_none(), "gone, not only in the bin");
+    assert_eq!(summary.deleted, titles(&["Bank"]));
+
+    merge(&mut phone, &laptop).expect("merge back");
+    assert!(phone.entry(id).is_none(), "not brought back by the laptop's old copy");
+}
+
+#[test]
+fn a_restore_wins_over_an_older_delete_for_good() {
+    let (start, id) = base(None);
+    let mut both = copy(&start);
+    delete_entry(&mut both, &id.to_string()).expect("delete");
+    let mut laptop = copy(&both);
+    let mut phone = copy(&both);
+    purge_entry(&mut phone, &id.to_string()).expect("purge");
+    phone.deleted_objects.insert(id.uuid(), Some("2024-06-01T10:00:00".parse().unwrap()));
+    restore_entry(&mut laptop, &id.to_string()).expect("restore later");
+
+    merge(&mut laptop, &phone).expect("merge");
+    assert_eq!(list_entries(&laptop).len(), 1, "kept on the laptop");
+
+    merge(&mut phone, &laptop).expect("merge on the phone");
+    assert_eq!(list_entries(&phone).len(), 1, "back on the phone");
+    assert!(list_deleted(&phone).is_empty());
+}
+
+#[test]
+fn deleting_for_good_never_erases_2fa_of_other_entries() {
+    let (start, bank) = base(Some(OTP_A));
+    let mut laptop = copy(&start);
+    let other = add(&mut laptop, "Other");
+    let mut phone = copy(&laptop);
+    delete_entry(&mut phone, &other.to_string()).expect("delete");
+    purge_entry(&mut phone, &other.to_string()).expect("purge");
+
+    merge(&mut laptop, &phone).expect("merge");
+    assert!(laptop.entry(other).is_none());
+    assert_eq!(get(&laptop, bank, fields::OTP), Some(OTP_A.to_string()));
 }
 
 #[test]

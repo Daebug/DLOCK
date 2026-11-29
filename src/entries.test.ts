@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { displayTitle, entrySubtitle, filterSection, searchEntries, sortEntries } from "./entries";
-import type { EntrySummary } from "./vault";
+import {
+  deletedText,
+  displayTitle,
+  entrySubtitle,
+  filterSection,
+  groupAudit,
+  searchEntries,
+  sortDeleted,
+  sortEntries,
+} from "./entries";
+import type { DeletedRow, EntrySummary } from "./vault";
 
 let nextId = 0;
 
@@ -15,6 +24,7 @@ function entry(fields: Partial<EntrySummary>): EntrySummary {
     created: null,
     modified: null,
     hasOtp: false,
+    wifi: false,
     ...fields,
   };
 }
@@ -133,14 +143,48 @@ describe("sortEntries", () => {
 describe("filterSection", () => {
   const plain = entry({ title: "Plain" });
   const withCode = entry({ title: "With code", hasOtp: true });
+  const network = entry({ title: "Network", wifi: true });
+  const all = [plain, withCode, network];
 
   it("shows everything in All", () => {
-    expect(titles(filterSection([plain, withCode], "all"))).toEqual(["Plain", "With code"]);
+    expect(titles(filterSection(all, "all"))).toEqual(["Plain", "With code", "Network"]);
   });
 
   it("shows only entries with 2FA in Codes", () => {
-    expect(titles(filterSection([plain, withCode], "codes"))).toEqual(["With code"]);
+    expect(titles(filterSection(all, "codes"))).toEqual(["With code"]);
     expect(filterSection([plain], "codes")).toEqual([]);
+  });
+
+  it("splits Wi-Fi networks from passwords", () => {
+    expect(titles(filterSection(all, "passwords"))).toEqual(["Plain", "With code"]);
+    expect(titles(filterSection(all, "wifi"))).toEqual(["Network"]);
+  });
+
+  it("shows no live entries in Security and Recently Deleted (they have their own lists)", () => {
+    expect(filterSection(all, "security")).toEqual([]);
+    expect(filterSection(all, "deleted")).toEqual([]);
+  });
+});
+
+describe("Recently Deleted", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const now = 100 * DAY;
+
+  function row(title: string, deleted: number | null): DeletedRow {
+    return { id: title, title, username: "", url: "", deleted };
+  }
+
+  it("says how long ago an entry was deleted", () => {
+    expect(deletedText(now - 1000, now)).toBe("Deleted today");
+    expect(deletedText(now - DAY, now)).toBe("Deleted yesterday");
+    expect(deletedText(now - 30 * DAY - 1, now)).toBe("Deleted 30 days ago");
+    expect(deletedText(now + DAY, now)).toBe("Deleted today");
+    expect(deletedText(null, now)).toBe("Deletion date unknown");
+  });
+
+  it("lists the most recently deleted first and unknown dates last", () => {
+    const rows = [row("Unknown", null), row("Old", now - 9 * DAY), row("B", now), row("A", now)];
+    expect(sortDeleted(rows).map((r) => r.title)).toEqual(["A", "B", "Old", "Unknown"]);
   });
 });
 
@@ -151,5 +195,35 @@ describe("entrySubtitle", () => {
     expect(entrySubtitle(login, "website")).toBe("https://example.com");
     expect(entrySubtitle(login, "title")).toBe("test@example.com");
     expect(entrySubtitle(login, "modified")).toBe("test@example.com");
+  });
+});
+
+describe("groupAudit", () => {
+  const bank = entry({ title: "Bank" });
+  const shop = entry({ title: "Shop" });
+  const mail = entry({ title: "Mail" });
+
+  it("puts each finding in its group, sorted by title, and drops unknown ids", () => {
+    const groups = groupAudit(
+      [
+        { id: shop.id, weak: true, reusedWith: 1, missingOtp: true },
+        { id: bank.id, weak: false, reusedWith: 1, missingOtp: false },
+        { id: mail.id, weak: true, reusedWith: 0, missingOtp: false },
+        { id: "gone", weak: true, reusedWith: 0, missingOtp: true },
+      ],
+      [
+        { id: shop.id, count: 9 },
+        { id: "gone", count: 1 },
+      ],
+      [mail, shop, bank],
+    );
+    expect(titles(groups.leaked)).toEqual(["Shop"]);
+    expect(titles(groups.weak)).toEqual(["Mail", "Shop"]);
+    expect(titles(groups.reused)).toEqual(["Bank", "Shop"]);
+    expect(titles(groups.missingOtp)).toEqual(["Shop"]);
+  });
+
+  it("is empty without findings", () => {
+    expect(groupAudit([], [], [bank])).toEqual({ leaked: [], weak: [], reused: [], missingOtp: [] });
   });
 });

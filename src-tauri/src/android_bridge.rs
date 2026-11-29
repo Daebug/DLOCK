@@ -209,6 +209,61 @@ pub extern "system" fn Java_io_github_daebug_dlock_android_NativeVault_isBrowser
     }
 }
 
+/// `NativeVault.passkeyMatches(requestJson, origin)`: passkeys for a sign-in request as JSON.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_daebug_dlock_android_NativeVault_passkeyMatches<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    request_json: JString<'local>,
+    origin: JString<'local>,
+) -> jstring {
+    let result = read_string(&mut env, &request_json).and_then(|json| {
+        let origin = read_string(&mut env, &origin)?;
+        SESSION.passkey_matches(&json, &origin)
+    });
+    string_or_throw(&mut env, result)
+}
+
+/// `NativeVault.passkeyRegister(requestJson, origin, clientDataHash, userVerified)`: creates a
+/// passkey (saves the vault) and returns the registration response JSON.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_daebug_dlock_android_NativeVault_passkeyRegister<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    request_json: JString<'local>,
+    origin: JString<'local>,
+    client_data_hash: JString<'local>,
+    user_verified: jboolean,
+) -> jstring {
+    let result = read_string(&mut env, &request_json).and_then(|json| {
+        let origin = read_string(&mut env, &origin)?;
+        let hash = read_string(&mut env, &client_data_hash)?;
+        SESSION.passkey_register(&json, &origin, &hash, user_verified == JNI_TRUE)
+    });
+    string_or_throw(&mut env, result)
+}
+
+/// `NativeVault.passkeySignIn(entryId, requestJson, origin, clientDataHash, userVerified)`: the
+/// sign-in (assertion) response JSON.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_daebug_dlock_android_NativeVault_passkeySignIn<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    entry_id: JString<'local>,
+    request_json: JString<'local>,
+    origin: JString<'local>,
+    client_data_hash: JString<'local>,
+    user_verified: jboolean,
+) -> jstring {
+    let result = read_string(&mut env, &entry_id).and_then(|id| {
+        let json = read_string(&mut env, &request_json)?;
+        let origin = read_string(&mut env, &origin)?;
+        let hash = read_string(&mut env, &client_data_hash)?;
+        SESSION.passkey_sign_in(&id, &json, &origin, &hash, user_verified == JNI_TRUE)
+    });
+    string_or_throw(&mut env, result)
+}
+
 fn read_string(env: &mut JNIEnv, text: &JString) -> Result<String, String> {
     env.get_string(text)
         .map(String::from)

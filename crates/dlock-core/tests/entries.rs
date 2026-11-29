@@ -4,12 +4,15 @@ mod common;
 
 use common::{fast_kdf, PASSWORD};
 use dlock_core::entries::{
-    create_entry, delete_entry, entry_details, entry_password, list_entries, list_otp_codes, otp_code, update_entry,
-    EntryInput, EntrySummary, OtpChange,
+    create_entry, create_wifi_entry, delete_entry, empty_recently_deleted, entry_details, entry_password, list_deleted,
+    list_entries, list_otp_codes, otp_code, purge_entry, purge_expired, purge_older_than, restore_entry, update_entry,
+    EntryInput, EntrySummary, OtpChange, WIFI_GROUP,
 };
+use dlock_core::session::Session;
+use dlock_core::SecretString;
 use dlock_core::totp::{Algorithm, OtpError, OtpSettings};
 use dlock_core::vault::{self, VaultError};
-use keepass::db::{fields, Entry, EntryRef, Icon, Times};
+use keepass::db::{fields, Entry, EntryRef, Icon, Times, Value};
 use keepass::Database;
 
 const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-fixtures/keepassxc-sample.kdbx");
@@ -601,4 +604,315 @@ fn delete_unknown_id_is_not_found() {
     let mut db = vault::new_database(&fast_kdf());
     let result = delete_entry(&mut db, "00000000-0000-0000-0000-000000000000");
     assert!(matches!(result, Err(VaultError::EntryNotFound)));
+}
+
+#[test]
+fn list_marks_wifi_networks() {
+    let entries = list_entries(&open_fixture());
+    assert!(summary(&entries, "TestNetwork").wifi);
+    assert!(!summary(&entries, "Example Login").wifi);
+    assert!(!summary(&entries, "Example 2FA").wifi);
+}
+
+#[test]
+fn only_the_top_level_wifi_group_counts() {
+    let mut db = vault::new_database(&fast_kdf());
+    let work = db.root_mut().add_group().edit(|g| g.name = "Work".to_string()).id();
+    let mut work = db.group_mut(work).expect("group");
+    let mut nested = work.add_group();
+    nested.name = WIFI_GROUP.to_string();
+    nested.add_entry().edit(|e| e.set_unprotected(fields::TITLE, "Nested"));
+
+    assert!(!list_entries(&db)[0].wifi);
+}
+
+#[test]
+fn wifi_entries_go_into_one_wifi_group() {
+    let mut db = vault::new_database(&fast_kdf());
+    let groups = db.num_groups();
+    let first = create_wifi_entry(&mut db, &input("HomeNetwork")).expect("create");
+    let second = create_wifi_entry(&mut db, &input("OfficeNetwork")).expect("create");
+
+    assert_eq!(db.num_groups(), groups + 1, "one Wi-Fi group created");
+    let reopened = reopen(&mut db);
+    for id in [&first, &second] {
+        let entry = entry(&reopened, id);
+        assert_eq!(entry.parent().name, WIFI_GROUP);
+        assert_eq!(entry.parent().parent().map(|group| group.id()), Some(reopened.root().id()));
+    }
+    assert!(list_entries(&reopened).iter().all(|entry| entry.wifi));
+}
+
+#[test]
+fn wifi_entry_uses_the_existing_wifi_group() {
+    let mut db = open_fixture();
+    let groups = db.num_groups();
+    let id = create_wifi_entry(&mut db, &input("NewNetwork")).expect("create");
+
+    assert_eq!(db.num_groups(), groups);
+    assert!(summary(&list_entries(&db), "NewNetwork").wifi);
+    assert_eq!(entry(&db, &id).get_password(), Some("Test123!"));
+}
+
+#[test]
+fn invalid_2fa_creates_no_wifi_group() {
+    let mut db = vault::new_database(&fast_kdf());
+    let groups = db.num_groups();
+    assert!(create_wifi_entry(&mut db, &with_otp("Network", setup_key("not base32!"))).is_err());
+    assert_eq!(db.num_groups(), groups);
+}
+
+#[test]
+fn recently_deleted_lists_the_bin_with_deletion_times() {
+    let db = open_fixture();
+    let deleted = list_deleted(&db);
+    assert_eq!(deleted.len(), 1);
+    assert_eq!(deleted[0].title, "Delete me");
+    assert!(deleted[0].deleted.is_some_and(|ms| ms > 0), "KeePassXC records when it was moved");
+}
+
+#[test]
+fn recently_deleted_includes_groups_inside_the_bin_and_is_empty_without_a_bin() {
+    let mut db = vault::new_database(&fast_kdf());
+    assert!(list_deleted(&db).is_empty());
+
+    let bin_id = db.root_mut().add_group().edit(|g| g.name = "Recycle Bin".to_string()).id();
+    db.meta.recyclebin_uuid = Some(bin_id.uuid());
+    let mut bin = db.group_mut(bin_id).expect("recycle bin");
+    let mut deleted_group = bin.add_group();
+    deleted_group.add_entry().edit(|e| {
+        e.set_unprotected(fields::TITLE, "Deleted with its group");
+        e.times.location_changed = None;
+    });
+
+    let deleted = list_deleted(&db);
+    assert_eq!(deleted.len(), 1);
+    assert_eq!(deleted[0].title, "Deleted with its group");
+    assert_eq!(deleted[0].deleted, None);
+}
+
+#[test]
+fn restore_puts_the_entry_back_in_its_group() {
+    let mut db = open_fixture();
+    let id = summary(&list_entries(&db), "TestNetwork").id.clone();
+    delete_entry(&mut db, &id).expect("delete");
+    db.entry_mut(entry(&db, &id).id()).expect("entry").times.last_modification = Some(Times::epoch());
+
+    restore_entry(&mut db, &id).expect("restore");
+
+    let restored = entry(&db, &id);
+    assert_eq!(restored.parent().name, WIFI_GROUP);
+    assert_ne!(restored.times.last_modification, Some(Times::epoch()), "edit time updated for sync");
+    assert_eq!(restored.times.last_modification, restored.times.location_changed);
+    assert!(summary(&list_entries(&db), "TestNetwork").wifi);
+    assert!(list_deleted(&db).iter().all(|row| row.id != id));
+    assert!(summary(&list_entries(&reopen(&mut db)), "TestNetwork").wifi);
+}
+
+#[test]
+fn restore_goes_to_the_root_group_when_the_old_group_is_deleted_too() {
+    let mut db = vault::new_database(&fast_kdf());
+    let group = db.root_mut().add_group().edit(|g| g.name = "Old".to_string()).id();
+    let entry_id = db
+        .group_mut(group)
+        .expect("group")
+        .add_entry()
+        .edit(|e| e.set_unprotected(fields::TITLE, "Login"))
+        .id();
+    let id = entry_id.to_string();
+    delete_entry(&mut db, &id).expect("delete");
+    let bin = db.recycle_bin().expect("bin").id();
+    db.group_mut(group).expect("group").move_to(bin).expect("delete the group too");
+
+    restore_entry(&mut db, &id).expect("restore");
+
+    assert_eq!(db.entry(entry_id).expect("entry").parent().id(), db.root().id());
+    assert_eq!(sorted_titles(&list_entries(&db)), ["Login"]);
+}
+
+#[test]
+fn restore_of_a_keepassxc_deletion_leaves_the_bin() {
+    let mut db = open_fixture();
+    let id = list_deleted(&db)[0].id.clone();
+
+    restore_entry(&mut db, &id).expect("restore");
+
+    assert!(list_deleted(&db).is_empty());
+    assert!(list_entries(&db).iter().any(|row| row.id == id && row.title == "Delete me"));
+}
+
+#[test]
+fn restore_and_purge_refuse_entries_outside_the_bin() {
+    let mut db = open_fixture();
+    let id = summary(&list_entries(&db), "Example Login").id.clone();
+    assert!(matches!(restore_entry(&mut db, &id), Err(VaultError::NotDeleted)));
+    assert!(matches!(purge_entry(&mut db, &id), Err(VaultError::NotDeleted)));
+    assert!(db.deleted_objects.is_empty());
+
+    let mut empty = vault::new_database(&fast_kdf());
+    let id = create_entry(&mut empty, &input("Login")).expect("create");
+    assert!(matches!(purge_entry(&mut empty, &id), Err(VaultError::NotDeleted)), "no bin at all");
+    let unknown = purge_entry(&mut empty, "00000000-0000-0000-0000-000000000000");
+    assert!(matches!(unknown, Err(VaultError::EntryNotFound)));
+}
+
+#[test]
+fn purge_deletes_for_good_and_records_it_for_sync() {
+    let mut db = open_fixture();
+    let id = list_deleted(&db)[0].id.clone();
+    let uuid = entry(&db, &id).id().uuid();
+
+    purge_entry(&mut db, &id).expect("purge");
+
+    assert!(db.iter_all_entries().all(|entry| entry.id().to_string() != id));
+    assert!(list_deleted(&db).is_empty());
+    assert!(db.deleted_objects.get(&uuid).is_some_and(|time| time.is_some()));
+    let reopened = reopen(&mut db);
+    assert!(reopened.deleted_objects.contains_key(&uuid), "the record is saved in the file");
+    assert_eq!(sorted_titles(&list_entries(&reopened)), ["Example 2FA", "Example Login", "TestNetwork"]);
+}
+
+#[test]
+fn purge_keeps_a_file_another_entry_still_uses() {
+    let mut db = vault::new_database(&fast_kdf());
+    for title in ["Kept", "Deleted"] {
+        db.root_mut().add_entry().edit(|e| {
+            e.set_unprotected(fields::TITLE, title);
+            e.add_attachment("hello.txt", Value::unprotected(b"hello".to_vec()));
+        });
+    }
+    let mut db = reopen(&mut db);
+    let deleted = summary(&list_entries(&db), "Deleted").id.clone();
+    delete_entry(&mut db, &deleted).expect("delete");
+
+    purge_entry(&mut db, &deleted).expect("purge");
+
+    let reopened = reopen(&mut db);
+    let kept = reopened.iter_all_entries().find(|e| e.get_title() == Some("Kept")).expect("kept");
+    let file = kept.attachment_by_name("hello.txt").expect("file still there");
+    assert_eq!(file.data.get().as_slice(), b"hello");
+}
+
+#[test]
+fn empty_recently_deleted_purges_everything_in_the_bin() {
+    let mut db = open_fixture();
+    let login = summary(&list_entries(&db), "Example Login").id.clone();
+    delete_entry(&mut db, &login).expect("delete");
+
+    assert_eq!(empty_recently_deleted(&mut db), 2);
+
+    assert!(list_deleted(&db).is_empty());
+    assert_eq!(db.deleted_objects.len(), 2);
+    assert_eq!(sorted_titles(&list_entries(&db)), ["Example 2FA", "TestNetwork"]);
+    assert!(db.recycle_bin().is_some(), "the bin itself stays");
+    assert_eq!(empty_recently_deleted(&mut db), 0);
+    reopen(&mut db);
+}
+
+/// 2024-02-01 00:00 UTC in Unix milliseconds: "now" for the purge tests.
+const FEB_1_2024_MS: i64 = 1_706_745_600_000;
+
+/// A vault with entries in the Recycle Bin deleted at the given UTC times (`None` = unknown).
+fn vault_with_deleted(deleted: &[(&str, Option<&str>)]) -> Database {
+    let mut db = vault::new_database(&fast_kdf());
+    db.root_mut().add_entry().edit(|e| e.set_unprotected(fields::TITLE, "Live"));
+    for (title, time) in deleted {
+        let id = create_entry(&mut db, &input(title)).expect("create");
+        delete_entry(&mut db, &id).expect("delete");
+        let entry_id = entry(&db, &id).id();
+        db.entry_mut(entry_id).expect("entry").times.location_changed = time.map(|time| time.parse().expect("time"));
+    }
+    db
+}
+
+fn deleted_titles(db: &Database) -> Vec<String> {
+    let mut titles: Vec<String> = list_deleted(db).into_iter().map(|row| row.title).collect();
+    titles.sort();
+    titles
+}
+
+#[test]
+fn purge_deletes_entries_kept_for_the_whole_time() {
+    let mut db = vault_with_deleted(&[
+        ("31 days", Some("2024-01-01T00:00:00")),
+        ("30 days", Some("2024-01-02T00:00:00")),
+        ("29 days", Some("2024-01-03T00:00:00")),
+    ]);
+
+    assert_eq!(purge_older_than(&mut db, 30, FEB_1_2024_MS), 2);
+
+    assert_eq!(deleted_titles(&db), ["29 days"]);
+    assert_eq!(db.deleted_objects.len(), 2, "recorded for sync");
+    assert_eq!(sorted_titles(&list_entries(&db)), ["Live"]);
+}
+
+#[test]
+fn purge_keeps_unknown_times_and_never_runs_with_zero_days() {
+    let mut db = vault_with_deleted(&[("Unknown", None), ("Old", Some("2020-01-01T00:00:00"))]);
+
+    assert_eq!(purge_older_than(&mut db, 0, FEB_1_2024_MS), 0);
+    assert_eq!(deleted_titles(&db), ["Old", "Unknown"]);
+
+    assert_eq!(purge_older_than(&mut db, 1, FEB_1_2024_MS), 1);
+    assert_eq!(deleted_titles(&db), ["Unknown"]);
+}
+
+#[test]
+fn purge_without_a_bin_does_nothing() {
+    let mut db = vault::new_database(&fast_kdf());
+    create_entry(&mut db, &input("Live")).expect("create");
+    assert_eq!(purge_older_than(&mut db, 1, i64::MAX / 2), 0);
+    assert_eq!(sorted_titles(&list_entries(&db)), ["Live"]);
+}
+
+/// A saved vault with one entry deleted on 2024-01-01.
+fn session_with_deleted(test_name: &str) -> (Session, std::path::PathBuf) {
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("purge").join(test_name);
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir).expect("clear test folder");
+    }
+    std::fs::create_dir_all(&dir).expect("create test folder");
+    let path = dir.join("vault.kdbx");
+    let mut session = Session::create(&path, SecretString::from(PASSWORD), &fast_kdf()).expect("create vault");
+    session
+        .edit(|db| {
+            let id = create_entry(db, &input("Old"))?;
+            delete_entry(db, &id)?;
+            let entry_id = db.iter_all_entries().find(|e| e.id().to_string() == id).expect("entry").id();
+            db.entry_mut(entry_id).expect("entry").times.location_changed = Some("2024-01-01T00:00:00".parse().expect("time"));
+            Ok(())
+        })
+        .expect("add a deleted entry");
+    (session, dir)
+}
+
+fn backups(dir: &std::path::Path) -> usize {
+    std::fs::read_dir(dir)
+        .expect("list folder")
+        .filter(|file| file.as_ref().is_ok_and(|file| file.file_name().to_string_lossy().contains(".bak")))
+        .count()
+}
+
+#[test]
+fn purge_on_unlock_saves_only_when_something_is_due() {
+    let (mut session, dir) = session_with_deleted("saves_when_due");
+    let backups_before = backups(&dir);
+
+    assert_eq!(purge_expired(&mut session, 60, FEB_1_2024_MS).expect("nothing due"), 0);
+    assert_eq!(backups(&dir), backups_before, "vault not rewritten");
+
+    assert_eq!(purge_expired(&mut session, 30, FEB_1_2024_MS).expect("purge"), 1);
+    assert_eq!(backups(&dir), backups_before + 1, "saved with a backup");
+    let path = dir.join("vault.kdbx");
+    session.lock();
+    session.unlock(SecretString::from(PASSWORD)).expect("unlock");
+    assert!(list_deleted(session.vault().expect("vault")).is_empty(), "the purge was saved");
+    assert_eq!(session.path(), path);
+}
+
+#[test]
+fn purge_on_a_locked_session_is_an_error() {
+    let (mut session, _) = session_with_deleted("locked");
+    session.lock();
+    assert!(matches!(purge_expired(&mut session, 30, FEB_1_2024_MS), Err(VaultError::Locked)));
 }

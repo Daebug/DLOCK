@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-add-shared-entries"
+description = "Enables the add_shared_entries command without any pre-configured scope."
+commands.allow = ["add_shared_entries"]
+
+[[permission]]
+identifier = "deny-add-shared-entries"
+description = "Denies the add_shared_entries command without any pre-configured scope."
+commands.deny = ["add_shared_entries"]

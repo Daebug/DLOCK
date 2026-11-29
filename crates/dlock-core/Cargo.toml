@@ -6,6 +6,8 @@ edition = "2024"
 publish = false
 
 [dependencies]
+# Passkeys: base64url fields and WebAuthn JSON (KeePassXC's encoding); already built for the app.
+base64 = "0.22"
 # Reads password-manager CSV exports (quoted fields, commas and newlines in fields, BOM).
 csv = "1"
 # Reads QR-code pictures (PNG and JPEG only) for 2FA setup; already built for Tauri's icons.
@@ -14,6 +16,8 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 keepass = { version = "0.17", features = ["save_kdbx4", "_merge"] }
 # Percent-encodes issuer/account names in otpauth:// links; already built for Tauri.
 percent-encoding = "2"
+# Passkeys (WebAuthn ES256): P-256 key pairs, ECDSA signatures and PKCS#8 PEM like KeePassXC; RustCrypto.
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pem", "std"] }
 # Password generator: OS random source (`SysRng`); `unbiased` makes every choice exactly uniform.
 rand = { version = "0.10", features = ["unbiased"] }
 # Makes the laptop's pairing QR code (squares only, drawn by the UI); tests also draw 2FA QR codes with it.
@@ -28,6 +32,11 @@ secrecy = "0.10"
 serde = { version = "1", features = ["derive"] }
 # Reads and writes the per-device settings file; already built for Tauri.
 serde_json = "1"
+# Passkeys: SHA-256 of the site ID and client data; same version keepass uses.
+sha2 = "0.11"
+# Leak check: SHA-1 of passwords for the Pwned Passwords range API (only its first 5 hex characters
+# are sent); RustCrypto, already built for the app.
+sha1 = { version = "0.11", default-features = false }
 # Noise protocol (sync transport between paired devices): only the pure-Rust ciphers DLOCK uses;
 # no `std`/`ring` (snow's `std` feature turns on the C-based `ring`).
 snow = { version = "0.10", default-features = false, features = ["use-chacha20poly1305", "use-blake2", "use-curve25519", "use-getrandom"] }
@@ -37,3 +46,6 @@ thiserror = "2"
 totp-rs = { version = "6", default-features = false, features = ["std", "zeroize"] }
 # Parses otpauth:// links; already built for Tauri.
 url = "2"
+# Security audit: password strength estimates (dictionaries, patterns, names); only scores, offline.
+# The optional `builder` feature (derive_builder) isn't needed.
+zxcvbn = { version = "3.1", default-features = false }

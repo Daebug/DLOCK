@@ -22,6 +22,8 @@ const NO_OTP: SavedOtp = { info: null, error: null };
 interface EntryFormProps {
   /** The entry to edit, or null for a new entry. */
   id: string | null;
+  /** A new Wi-Fi network (network name + password only, saved in the vault's Wi-Fi group). */
+  wifi?: boolean;
   onSaved: (id: string) => void;
   onCancel: () => void;
 }
@@ -30,7 +32,7 @@ interface EntryFormProps {
  * Add or edit an entry. When editing, the current password is only loaded if the user taps Show;
  * otherwise it is sent as unchanged.
  */
-export function EntryForm({ id, onSaved, onCancel }: EntryFormProps) {
+export function EntryForm({ id, wifi = false, onSaved, onCancel }: EntryFormProps) {
   const [initial, setInitial] = useState<EntryFormValues | null>(id === null ? emptyForm() : null);
   const [values, setValues] = useState<EntryFormValues | null>(initial);
   const [savedOtp, setSavedOtp] = useState<SavedOtp>(NO_OTP);
@@ -112,7 +114,7 @@ export function EntryForm({ id, onSaved, onCancel }: EntryFormProps) {
     try {
       const input = toEntryInput(values);
       if (id === null) {
-        onSaved(await createEntry(input));
+        onSaved(await createEntry(input, wifi));
       } else {
         await updateEntry(id, input);
         onSaved(id);
@@ -127,15 +129,22 @@ export function EntryForm({ id, onSaved, onCancel }: EntryFormProps) {
 
   return (
     <form className="entry-form" onSubmit={handleSubmit}>
-      <h2>{id === null ? "New entry" : "Edit entry"}</h2>
+      <h2>{id !== null ? "Edit entry" : wifi ? "New Wi-Fi network" : "New entry"}</h2>
 
-      <TextField label="Title" value={values.title} onChange={(title) => update({ title })} disabled={busy} />
       <TextField
-        label="Username"
-        value={values.username}
-        onChange={(username) => update({ username })}
+        label={wifi ? "Network name" : "Title"}
+        value={values.title}
+        onChange={(title) => update({ title })}
         disabled={busy}
       />
+      {!wifi && (
+        <TextField
+          label="Username"
+          value={values.username}
+          onChange={(username) => update({ username })}
+          disabled={busy}
+        />
+      )}
       <label className="field">
         Password
         <span className="password-input">
@@ -177,7 +186,9 @@ export function EntryForm({ id, onSaved, onCancel }: EntryFormProps) {
           Generate password…
         </button>
       )}
-      <TextField label="Website" value={values.url} onChange={(url) => update({ url })} disabled={busy} />
+      {!wifi && (
+        <TextField label="Website" value={values.url} onChange={(url) => update({ url })} disabled={busy} />
+      )}
       <label className="field">
         Notes
         <textarea
@@ -194,13 +205,15 @@ export function EntryForm({ id, onSaved, onCancel }: EntryFormProps) {
         onChange={(tags) => update({ tags })}
         disabled={busy}
       />
-      <OtpFormSection
-        current={savedOtp.info}
-        currentError={savedOtp.error}
-        value={values.otp}
-        onChange={(otp) => update({ otp })}
-        disabled={busy}
-      />
+      {!wifi && (
+        <OtpFormSection
+          current={savedOtp.info}
+          currentError={savedOtp.error}
+          value={values.otp}
+          onChange={(otp) => update({ otp })}
+          disabled={busy}
+        />
+      )}
 
       {error && (
         <p className="error" role="alert">

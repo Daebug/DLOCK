@@ -18,7 +18,7 @@
 
 use std::fs;
 use std::io;
-use std::net::{SocketAddr, TcpStream, UdpSocket};
+use std::net::{IpAddr, SocketAddr, TcpStream, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -552,25 +552,30 @@ fn phone_error(err: LinkError, address: &str) -> String {
 }
 
 /// The laptop's name for the QR (Windows' computer name).
-fn laptop_name() -> String {
+pub(crate) fn laptop_name() -> String {
     pairing::clean_name(&std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Laptop".into()))
 }
 
-/// The laptop's address on the local network: the one Windows would use to reach other devices.
+/// The laptop's address on the local network for the pairing QR (sync port).
+fn local_address() -> Result<String, String> {
+    Ok(SocketAddr::new(local_ip()?, PORT).to_string())
+}
+
+/// This device's address on the local network: the one the OS would use to reach other devices.
 /// Connecting a UDP socket only picks the route; nothing is sent (192.0.2.1 is a reserved
 /// documentation address, never contacted).
-fn local_address() -> Result<String, String> {
+pub(crate) fn local_ip() -> Result<IpAddr, String> {
     let socket = UdpSocket::bind("0.0.0.0:0").map_err(|err| err.to_string())?;
     socket.connect("192.0.2.1:9").map_err(|_| no_network())?;
     let ip = socket.local_addr().map_err(|err| err.to_string())?.ip();
     if ip.is_loopback() || ip.is_unspecified() {
         return Err(no_network());
     }
-    Ok(SocketAddr::new(ip, PORT).to_string())
+    Ok(ip)
 }
 
 fn no_network() -> String {
-    "This laptop isn't connected to a network. Connect it to the same Wi-Fi as the phone.".into()
+    "This device isn't connected to a network. Connect it to the same Wi-Fi as the other device.".into()
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> Result<MutexGuard<'_, T>, String> {

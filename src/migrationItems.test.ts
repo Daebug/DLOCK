@@ -12,6 +12,7 @@ function entry(fields: Partial<EntrySummary>): EntrySummary {
     created: null,
     modified: null,
     hasOtp: false,
+    wifi: false,
     ...fields,
   };
 }

@@ -189,7 +189,7 @@ fn versions(entry: &Entry) -> impl Iterator<Item = &Entry> {
 }
 
 /// Names of the groups the entry is in, from the top level down (the root group isn't included).
-fn group_path(db: &Database, entry: &EntryRef<'_>) -> Vec<String> {
+pub(crate) fn group_path(db: &Database, entry: &EntryRef<'_>) -> Vec<String> {
     let mut path = Vec::new();
     let mut id = entry.parent().id();
     while let Some(group) = db.group(id) {
@@ -202,7 +202,7 @@ fn group_path(db: &Database, entry: &EntryRef<'_>) -> Vec<String> {
 }
 
 /// The group at `path` in `db`, creating the missing ones; never inside the Recycle Bin.
-fn group_for(db: &mut Database, path: &[String]) -> Result<GroupId, JoinError> {
+pub(crate) fn group_for(db: &mut Database, path: &[String]) -> Result<GroupId, JoinError> {
     let bin = db.recycle_bin().map(|group| group.id());
     let mut current = db.root().id();
     for name in path {

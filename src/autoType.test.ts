@@ -3,7 +3,7 @@ import { autoTypeOrder } from "./autoType";
 import type { EntrySummary } from "./vault";
 
 function entry(title: string, url = ""): EntrySummary {
-  return { id: title, title, username: "test@example.com", url, tags: [], created: null, modified: null, hasOtp: false };
+  return { id: title, title, username: "test@example.com", url, tags: [], created: null, modified: null, hasOtp: false, wifi: false };
 }
 
 const titles = (entries: EntrySummary[]) => entries.map((e) => e.title);

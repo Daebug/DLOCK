@@ -12,6 +12,8 @@ use keepass::{Database, DatabaseKey};
 
 use crate::import::ImportError;
 use crate::join::JoinError;
+use crate::passkey::PasskeyError;
+use crate::share::ShareError;
 use crate::merge::MergeError;
 use crate::totp::OtpError;
 
@@ -82,6 +84,9 @@ pub enum VaultError {
     #[error("the attachment's file is still used by this entry's history, another entry or another name")]
     AttachmentInUse,
 
+    #[error("the entry isn't in Recently Deleted")]
+    NotDeleted,
+
     #[error("this entry has no two-factor code")]
     NoOtp,
 
@@ -96,6 +101,12 @@ pub enum VaultError {
 
     #[error("first sync: {0}")]
     Join(#[from] JoinError),
+
+    #[error("{0}")]
+    Share(#[from] ShareError),
+
+    #[error("{0}")]
+    Passkey(#[from] PasskeyError),
 }
 
 /// Whether `bytes` start like a KeePass KDBX file (its two signature numbers). Checks a received

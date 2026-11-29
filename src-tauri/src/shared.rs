@@ -9,11 +9,13 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, Once, OnceLock};
 use std::thread;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use dlock_core::{ExposeSecret, SecretString};
 use dlock_core::autofill::{self, FieldInfo, MatchRequest};
 use dlock_core::autolock::AutoLock;
+use dlock_core::entries;
+use dlock_core::passkey;
 use dlock_core::totp;
 use dlock_core::session::Session;
 use dlock_core::settings::{self, Settings};
@@ -134,7 +136,24 @@ impl SharedSession {
         session.unlock(SecretString::from(password)).map_err(|err| match err {
             VaultError::WrongPassword | VaultError::EmptyPassword => UnlockError::WrongPassword,
             other => UnlockError::Other(other.to_string()),
-        })
+        })?;
+        self.purge_after_unlock(&mut session);
+        Ok(())
+    }
+
+    /// Deletes for good the entries kept in Recently Deleted longer than the setting allows. Called
+    /// right after every unlock. A failure (e.g. the vault file is busy) leaves them for the next
+    /// unlock and never undoes the unlock.
+    pub fn purge_after_unlock(&self, session: &mut Session) {
+        let Ok(settings) = self.settings() else { return };
+        let Some(now_ms) = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .ok()
+            .and_then(|since| i64::try_from(since.as_millis()).ok())
+        else {
+            return;
+        };
+        let _ = entries::purge_expired(session, settings.recently_deleted_days, now_ms);
     }
 
     /// A copy of the master password as UTF-8 bytes, for encrypting it with the Android Keystore
@@ -177,6 +196,53 @@ impl SharedSession {
             .edit(|db| autofill::remember_app(db, id, package))
             .map(drop)
             .map_err(|err| err.to_string())
+    }
+
+    /// Passkeys: the vault's passkeys for a sign-in request (WebAuthn JSON) from the verified web
+    /// `origin`, as JSON `[{entryId, title, username}]`.
+    pub fn passkey_matches(&self, request_json: &str, origin: &str) -> Result<String, String> {
+        let session = self.session()?;
+        let vault = session.vault().map_err(|err| err.to_string())?;
+        to_json(&passkey::matching(vault, request_json, origin).map_err(|err| err.to_string())?)
+    }
+
+    /// Passkeys: creates one for a registration request (saved with backups) and returns the
+    /// browser's response JSON. `client_data_hash` is base64url, empty if the browser sent none.
+    pub fn passkey_register(
+        &self,
+        request_json: &str,
+        origin: &str,
+        client_data_hash: &str,
+        user_verified: bool,
+    ) -> Result<String, String> {
+        let hash = decode_hash(client_data_hash)?;
+        let caller = passkey::Caller { origin, client_data_hash: hash.as_deref(), user_verified };
+        let created = self
+            .session()?
+            .edit(|db| Ok(passkey::register(db, request_json, &caller)?))
+            .map_err(|err| err.to_string())?;
+        self.note_activity()?;
+        Ok(created.response_json)
+    }
+
+    /// Passkeys: signs in with the passkey in `entry_id` and returns the browser's response JSON.
+    pub fn passkey_sign_in(
+        &self,
+        entry_id: &str,
+        request_json: &str,
+        origin: &str,
+        client_data_hash: &str,
+        user_verified: bool,
+    ) -> Result<String, String> {
+        let hash = decode_hash(client_data_hash)?;
+        let caller = passkey::Caller { origin, client_data_hash: hash.as_deref(), user_verified };
+        let response = {
+            let session = self.session()?;
+            let vault = session.vault().map_err(|err| err.to_string())?;
+            passkey::sign_in(vault, entry_id, request_json, &caller).map_err(|err| err.to_string())?
+        };
+        self.note_activity()?;
+        Ok(response)
     }
 
     /// Locks the vault; if it was unlocked, runs the lock hook.
@@ -279,6 +345,20 @@ pub fn classify_form(fields_json: &str) -> Result<String, String> {
 
 fn from_json<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, String> {
     serde_json::from_str(json).map_err(|_| "internal error: the form description couldn't be read".to_string())
+}
+
+/// A client-data hash sent as base64url text ("" = none); it must be a SHA-256 (32 bytes).
+fn decode_hash(text: &str) -> Result<Option<Vec<u8>>, String> {
+    use base64::Engine;
+    if text.is_empty() {
+        return Ok(None);
+    }
+    base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(text.trim_end_matches('='))
+        .ok()
+        .filter(|hash| hash.len() == 32)
+        .map(Some)
+        .ok_or_else(|| "internal error: the browser's request couldn't be read".to_string())
 }
 
 fn to_json(value: &impl serde::Serialize) -> Result<String, String> {
@@ -384,6 +464,69 @@ mod tests {
         assert_eq!(shared.unlock(b"Wrong123!".to_vec()), Err(UnlockError::WrongPassword));
         assert_eq!(shared.unlock(Vec::new()), Err(UnlockError::WrongPassword));
         assert!(!shared.is_unlocked().unwrap());
+    }
+
+    #[test]
+    fn unlock_deletes_old_entries_in_recently_deleted_for_good() {
+        let dir = temp_dir("purge");
+        let mut session = Session::create(dir.join(VAULT_FILE_NAME), SecretString::from(PASSWORD), &fast_kdf())
+            .expect("create test vault");
+        session
+            .edit(|db| {
+                for title in ["Old", "Recent"] {
+                    let input = EntryInput {
+                        title: title.into(),
+                        username: String::new(),
+                        password: None,
+                        url: String::new(),
+                        notes: String::new(),
+                        tags: Vec::new(),
+                        otp: OtpChange::Keep,
+                    };
+                    let id = create_entry(db, &input)?;
+                    entries::delete_entry(db, &id)?;
+                }
+                let old = db.iter_all_entries().find(|e| e.get_title() == Some("Old")).expect("entry").id();
+                db.entry_mut(old).expect("entry").times.location_changed = Some("2000-01-01T00:00:00".parse().unwrap());
+                Ok(())
+            })
+            .expect("deleted entries");
+        drop(session);
+        let shared = SharedSession::new();
+        shared.init(&dir).expect("init");
+
+        shared.unlock(PASSWORD.into()).expect("unlock");
+
+        let deleted = entries::list_deleted(shared.session().unwrap().vault().unwrap());
+        assert_eq!(deleted.iter().map(|row| row.title.as_str()).collect::<Vec<_>>(), ["Recent"]);
+        shared.lock().unwrap();
+        shared.unlock(PASSWORD.into()).expect("unlock again");
+        assert_eq!(entries::list_deleted(shared.session().unwrap().vault().unwrap()).len(), 1, "the purge was saved");
+    }
+
+    #[test]
+    fn passkeys_are_created_offered_and_used_through_the_session() {
+        let shared = unlocked("passkeys");
+        let create = r#"{"rp":{"id":"example.com","name":"Example"},"user":{"id":"dXNlcg","name":"test@example.com"},
+            "challenge":"Y2hhbGxlbmdl","pubKeyCredParams":[{"type":"public-key","alg":-7}]}"#;
+        let hash = "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA";
+        let origin = "https://example.com";
+
+        assert!(shared.passkey_register(create, origin, "short", true).is_err(), "a hash must be 32 bytes");
+        let registered: serde_json::Value =
+            serde_json::from_str(&shared.passkey_register(create, origin, hash, true).expect("register")).unwrap();
+        assert_eq!(registered["type"], "public-key");
+
+        let get = r#"{"challenge":"Y2hhbGxlbmdl","rpId":"example.com"}"#;
+        let offered: serde_json::Value = serde_json::from_str(&shared.passkey_matches(get, origin).unwrap()).unwrap();
+        let entry_id = offered[0]["entryId"].as_str().expect("one passkey").to_string();
+        let answer: serde_json::Value =
+            serde_json::from_str(&shared.passkey_sign_in(&entry_id, get, origin, "", true).expect("sign in")).unwrap();
+        assert_eq!(answer["id"], registered["id"]);
+        assert!(shared.passkey_matches(get, "https://other.example").is_err());
+
+        shared.lock().unwrap();
+        assert!(shared.passkey_matches(get, origin).is_err(), "nothing while locked");
     }
 
     #[test]

@@ -10,8 +10,13 @@
 //!   `psk2` the laptop would only find out after its own answer). Both screens then show a 6-digit
 //!   code from the handshake hash for the user to compare.
 //!
-//! Before the handshake the phone sends one plain byte saying which of the two it wants (`S` or
-//! `P`), so one laptop port serves both; a wrong byte only makes the handshake fail.
+//! - Sharing (any two DLOCKs, not paired): `Noise_NNpsk0_…`, ephemeral keys only, keyed by the
+//!   one-time 32-byte code in the QR of the device that waits for the connection. Only the device
+//!   that scanned that QR can finish the handshake; nothing about either device is stored.
+//!
+//! Before the handshake the connecting side sends one plain byte saying which it wants (`S`, `P`
+//! or `H` for sharing), so one laptop port serves sync and pairing; a wrong byte only makes the
+//! handshake fail.
 //!
 //! On the wire every Noise message is a frame: a 2-byte big-endian length, then the message. An app
 //! message is a type byte, a 4-byte big-endian length and the payload, split over as many frames as
@@ -30,6 +35,7 @@ use snow::{Builder, HandshakeState, TransportState};
 
 const SYNC_PATTERN: &str = "Noise_IK_25519_ChaChaPoly_BLAKE2s";
 const PAIR_PATTERN: &str = "Noise_IKpsk1_25519_ChaChaPoly_BLAKE2s";
+const SHARE_PATTERN: &str = "Noise_NNpsk0_25519_ChaChaPoly_BLAKE2s";
 /// Mixed into every handshake, so a future protocol version can't be confused with this one.
 const PROLOGUE: &[u8] = b"DLOCK sync 1";
 const MAX_NOISE_MESSAGE: usize = 65535;
@@ -37,6 +43,7 @@ const NOISE_TAG: usize = 16;
 const HEADER_LEN: usize = 5;
 const MODE_SYNC: u8 = b'S';
 const MODE_PAIR: u8 = b'P';
+const MODE_SHARE: u8 = b'H';
 
 /// App message kinds (the type byte of [`Link::send`]).
 pub mod kind {
@@ -58,6 +65,8 @@ pub mod kind {
     /// Laptop → phone: the vaults aren't copies of one vault (or have different master passwords),
     /// so the phone must join them first (see `dlock_core::join`).
     pub const NEEDS_JOIN: u8 = 8;
+    /// Sharing: a shared `.kdbx` file (encrypted with its own share password).
+    pub const SHARE: u8 = 9;
 }
 
 /// Largest app message (a vault file is far smaller).
@@ -187,6 +196,27 @@ impl Link {
         Ok(link)
     }
 
+    /// Sharing, the side that scanned the QR: connects with the QR's one-time code.
+    pub fn share_connect(address: SocketAddr, secret: &PairingSecret) -> Result<Link, LinkError> {
+        let stream = open(address, MODE_SHARE)?;
+        let state = share_builder(secret)?.build_initiator()?;
+        let (link, _, _) = handshake(stream, state, |_| true)?;
+        Ok(link)
+    }
+
+    /// Sharing, the side showing the QR: finishes the handshake on a connection it accepted. A
+    /// connection without the QR's code fails here.
+    pub fn share_accept(mut stream: TcpStream, secret: &PairingSecret) -> Result<Link, LinkError> {
+        stream.set_read_timeout(Some(IO_TIMEOUT))?;
+        let mut mode = [0];
+        stream.read_exact(&mut mode)?;
+        if mode[0] != MODE_SHARE {
+            return Err(LinkError::BadMessage);
+        }
+        let (link, _, _) = handshake(stream, share_builder(secret)?.build_responder()?, |_| true)?;
+        Ok(link)
+    }
+
     /// Phone side of pairing, with the laptop key and one-time code from the QR. Returns the
     /// 6-digit code to compare with the laptop's screen.
     pub fn pair_connect(
@@ -216,13 +246,13 @@ impl Link {
             MODE_SYNC => {
                 let state = builder(SYNC_PATTERN, me)?.build_responder()?;
                 let (link, peer, _) = handshake(stream, state, is_paired)?;
-                Ok(Accepted::Sync { link, peer })
+                Ok(Accepted::Sync { link, peer: peer.ok_or(LinkError::BadMessage)? })
             }
             MODE_PAIR => {
                 let secret = pairing.ok_or(LinkError::NotPairing)?;
                 let state = builder(PAIR_PATTERN, me)?.psk(1, secret)?.build_responder()?;
                 let (link, peer, code) = handshake(stream, state, |_| true)?;
-                Ok(Accepted::Pair { link, peer, code })
+                Ok(Accepted::Pair { link, peer: peer.ok_or(LinkError::BadMessage)?, code })
             }
             _ => Err(LinkError::BadMessage),
         }
@@ -292,14 +322,18 @@ fn builder<'a>(pattern: &str, me: &'a DeviceKey) -> Result<Builder<'a>, LinkErro
     Ok(Builder::new(params(pattern)).local_private_key(&me.private)?.prologue(PROLOGUE)?)
 }
 
+fn share_builder(secret: &PairingSecret) -> Result<Builder<'_>, LinkError> {
+    Ok(Builder::new(params(SHARE_PATTERN)).prologue(PROLOGUE)?.psk(0, secret)?)
+}
+
 /// Runs the handshake to the end. `accept_peer` is asked about the other side's key as soon as it
 /// is known; refusing hangs up before anything else is sent. Returns the link, the other side's key
-/// and the 6-digit code.
+/// (none when sharing: neither side has one) and the 6-digit code.
 fn handshake(
     mut stream: TcpStream,
     mut state: HandshakeState,
     accept_peer: impl Fn(&PublicKey) -> bool,
-) -> Result<(Link, PublicKey, String), LinkError> {
+) -> Result<(Link, Option<PublicKey>, String), LinkError> {
     stream.set_read_timeout(Some(IO_TIMEOUT))?;
     stream.set_write_timeout(Some(IO_TIMEOUT))?;
     stream.set_nodelay(true)?;
@@ -318,7 +352,7 @@ fn handshake(
             }
         }
     }
-    let peer = remote_key(&state).ok_or(LinkError::BadMessage)?;
+    let peer = remote_key(&state);
     let code = short_code(state.get_handshake_hash());
     Ok((Link { stream, noise: state.into_transport_mode()? }, peer, code))
 }

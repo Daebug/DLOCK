@@ -29,6 +29,9 @@ tauri-plugin-clipboard-manager = "2"
 base64 = "0.22"
 # File dialog for choosing the CSV to import, used from Rust only (no UI permission).
 tauri-plugin-dialog = "2"
+# Optional leak check (Have I Been Pwned range API) over HTTPS: rustls with ring and Mozilla's
+# bundled root certificates (same on Windows and Android); no gzip, no other features.
+ureq = { version = "3.5", default-features = false, features = ["rustls"] }
 # DLOCK's Android-only parts in Kotlin (screen protection, quick unlock, autofill); no-op on Windows.
 tauri-plugin-dlock-android = { path = "../plugins/tauri-plugin-dlock-android" }
 
