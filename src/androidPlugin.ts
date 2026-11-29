@@ -25,3 +25,16 @@ export async function openAutofillSettings(): Promise<void> {
 export function requestNotifications(): Promise<AutofillStatus> {
   return invoke<AutofillStatus>("plugin:dlock-android|request_notifications");
 }
+
+/**
+ * Android 17+: asks once for permission to reach devices on the local network (Wi-Fi sync); older
+ * Android versions allow it without asking. Throws if the user said no.
+ */
+export async function ensureLocalNetwork(): Promise<void> {
+  const { granted } = await invoke<{ granted: boolean }>("plugin:dlock-android|request_local_network");
+  if (!granted) {
+    throw new Error(
+      "DLOCK may not reach devices on your Wi-Fi. Allow it in Android Settings → Apps → DLOCK → Permissions → Nearby devices.",
+    );
+  }
+}

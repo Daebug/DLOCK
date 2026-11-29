@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- Android 13+: the "2FA code copied" notification during autofill (asked in Settings). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Android 17+: Wi-Fi sync with the laptop on the home network (asked before connecting). -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
     <application>
         <!-- DLOCK's autofill service; only Android itself may connect to it (the permission). -->

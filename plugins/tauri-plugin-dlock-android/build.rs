@@ -9,6 +9,7 @@ const COMMANDS: &[&str] = &[
     "autofill_status",
     "open_autofill_settings",
     "request_notifications",
+    "request_local_network",
 ];
 
 fn main() {

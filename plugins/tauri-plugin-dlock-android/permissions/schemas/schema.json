@@ -379,6 +379,18 @@
           "markdownDescription": "Denies the quick_unlock_status command without any pre-configured scope."
         },
         {
+          "description": "Enables the request_local_network command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-request-local-network",
+          "markdownDescription": "Enables the request_local_network command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the request_local_network command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-request-local-network",
+          "markdownDescription": "Denies the request_local_network command without any pre-configured scope."
+        },
+        {
           "description": "Enables the request_notifications command without any pre-configured scope.",
           "type": "string",
           "const": "allow-request-notifications",

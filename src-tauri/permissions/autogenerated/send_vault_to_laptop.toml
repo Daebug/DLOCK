@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-send-vault-to-laptop"
+description = "Enables the send_vault_to_laptop command without any pre-configured scope."
+commands.allow = ["send_vault_to_laptop"]
+
+[[permission]]
+identifier = "deny-send-vault-to-laptop"
+description = "Denies the send_vault_to_laptop command without any pre-configured scope."
+commands.deny = ["send_vault_to_laptop"]

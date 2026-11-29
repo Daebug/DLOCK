@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-forget-laptop"
+description = "Enables the forget_laptop command without any pre-configured scope."
+commands.allow = ["forget_laptop"]
+
+[[permission]]
+identifier = "deny-forget-laptop"
+description = "Denies the forget_laptop command without any pre-configured scope."
+commands.deny = ["forget_laptop"]

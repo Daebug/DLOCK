@@ -10,10 +10,13 @@ import { EntryForm } from "./EntryForm";
 import { EntryList } from "./EntryList";
 import { ImportScreen } from "./ImportScreen";
 import { LeftoverCsvWarning } from "./LeftoverCsvWarning";
+import { NewDeviceSetup } from "./NewDeviceSetup";
 import { checkNewPassword } from "./passwordCheck";
 import { isAndroid } from "./platform";
 import { afterMasterUnlock, QUICK_UNLOCK_NAME, quickUnlock, quickUnlockStatus } from "./quickUnlock";
 import { SettingsScreen } from "./SettingsScreen";
+import { onVaultSynced, summaryText } from "./sync";
+import { useNotice } from "./useNotice";
 import {
   createVault,
   getVaultStatus,
@@ -43,6 +46,11 @@ function App() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState<View>(LIST);
+  // No vault yet: get it from a paired device instead of creating one.
+  const [receiving, setReceiving] = useState(false);
+  // Laptop: a phone synced; the entry list reloads (its key changes) and a notice says what changed.
+  const [syncCount, setSyncCount] = useState(0);
+  const [syncNotice, setSyncNotice] = useNotice();
   // Kept here, not in the list, so they survive opening an entry and going back.
   const [section, setSection] = useState<Section>("all");
   const [query, setQuery] = useState("");
@@ -95,6 +103,12 @@ function App() {
     const stopAutoType = isAndroid ? null : onAutoTypeRequest(setAutoTypeTitle);
     if (!isAndroid) pendingAutoType().then(setAutoTypeTitle, (err) => setError(String(err)));
 
+    const stopSynced = isAndroid
+      ? null
+      : onVaultSynced((notice) => {
+          setSyncCount((count) => count + 1);
+          setSyncNotice(`Synced with ${notice.device}: ${summaryText(notice.summary)}.`);
+        });
     // Locked by auto-lock or Android (screen off): show the unlock screen.
     const unlisten = onVaultLocked(() => {
       resetView();
@@ -108,6 +122,7 @@ function App() {
     return () => {
       void unlisten.then((stop) => stop());
       void stopAutoType?.then((stop) => stop());
+      void stopSynced?.then((stop) => stop());
       document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, []);
@@ -239,8 +254,10 @@ function App() {
               {busy ? "Working…" : "Lock"}
             </button>
           </div>
+          {syncNotice && <p className="hint">{syncNotice}</p>}
           {view.kind === "list" && (
             <EntryList
+              key={syncCount}
               section={section}
               onSectionChange={setSection}
               query={query}
@@ -276,6 +293,14 @@ function App() {
             />
           )}
         </div>
+      ) : !status.exists && receiving ? (
+        <NewDeviceSetup
+          onDone={() => {
+            setReceiving(false);
+            void refreshStatus();
+          }}
+          onCancel={() => setReceiving(false)}
+        />
       ) : (
         <form className="vault-form" onSubmit={status.exists ? handleUnlock : handleCreate}>
           <h2>{status.exists ? "Unlock vault" : "Create vault"}</h2>
@@ -291,6 +316,11 @@ function App() {
           <button type="submit" disabled={busy}>
             {busy ? "Working…" : status.exists ? "Unlock" : "Create vault"}
           </button>
+          {!status.exists && (
+            <button type="button" className="secondary-button" onClick={() => setReceiving(true)} disabled={busy}>
+              {isAndroid ? "Get my vault from the laptop" : "Receive my vault from a phone"}
+            </button>
+          )}
           {status.exists && fingerprintReady && (
             <button type="button" className="secondary-button" onClick={handleFingerprint} disabled={busy}>
               Unlock with {QUICK_UNLOCK_NAME}

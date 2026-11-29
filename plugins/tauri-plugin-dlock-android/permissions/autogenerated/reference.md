@@ -192,6 +192,32 @@ Denies the quick_unlock_status command without any pre-configured scope.
 <tr>
 <td>
 
+`dlock-android:allow-request-local-network`
+
+</td>
+<td>
+
+Enables the request_local_network command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`dlock-android:deny-request-local-network`
+
+</td>
+<td>
+
+Denies the request_local_network command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `dlock-android:allow-request-notifications`
 
 </td>

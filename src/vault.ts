@@ -103,8 +103,9 @@ export function listOtpCodes(): Promise<OtpCodeRow[]> {
  * in Rust; null when it shows no QR code. The link holds the secret: keep it only in the entry
  * form until it's saved.
  */
-export function decodeQrImage(picture: string): Promise<string | null> {
-  return invoke<string | null>("decode_qr_image", { picture });
+/** With `pairing`, looks for the laptop's pairing code instead of a 2FA link. */
+export function decodeQrImage(picture: string, pairing = false): Promise<string | null> {
+  return invoke<string | null>("decode_qr_image", { picture, pairing });
 }
 
 /** What the UI sends to create or change an entry. */

@@ -449,6 +449,34 @@ body {
   object-fit: cover;
 }
 
+.pairing-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.join-preview {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+.join-preview li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.2);
+}
+
+.pairing-qr {
+  width: min(260px, 70vw);
+  align-self: center;
+  border-radius: 10px;
+}
+
 .notes {
   white-space: pre-wrap;
 }
@@ -626,5 +654,21 @@ body {
 
   .link-button {
     color: #0a84ff;
+  }
+}
+
+/* The emergency sheet prints alone: no toolbar, buttons or file path, black on white. */
+@media print {
+  .no-print,
+  .toolbar,
+  .vault-path,
+  .container > h1 {
+    display: none !important;
+  }
+
+  body,
+  .emergency-sheet {
+    color: #000000 !important;
+    background: #ffffff !important;
   }
 }

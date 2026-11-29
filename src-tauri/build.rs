@@ -27,6 +27,24 @@ fn main() {
             "cancel_import",
             "import_leftover",
             "delete_import_file",
+            // Wi-Fi sync: both sides.
+            "confirm_pairing",
+            // Wi-Fi sync: laptop (Windows).
+            "start_pairing",
+            "pairing_request",
+            "stop_pairing",
+            "list_devices",
+            "remove_device",
+            // Wi-Fi sync: phone (Android).
+            "pair_with_laptop",
+            "paired_laptop",
+            "get_vault_from_laptop",
+            "send_vault_to_laptop",
+            "sync_now",
+            "prepare_join",
+            "apply_join",
+            "cancel_join",
+            "forget_laptop",
             // Windows only (browser extension).
             "pending_browser_approval",
             "answer_browser_approval",
@@ -43,6 +61,8 @@ fn main() {
             "pending_auto_type",
             "cancel_auto_type",
             "auto_type",
+            // Windows only (backup to a drive).
+            "backup_to_drive",
         ]),
     ))
     .expect("failed to run tauri-build");

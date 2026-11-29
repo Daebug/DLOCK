@@ -1,7 +1,12 @@
 import { useEffect, useState } from "react";
 import { autofillStatus, AutofillStatus, openAutofillSettings, requestNotifications } from "./androidPlugin";
 import { autoTypeStatus, AutoTypeStatus } from "./autoType";
+import { backupToDrive } from "./backup";
+import { EmergencySheet } from "./EmergencySheet";
 import { BrowsersStatus, listBrowsers, removeBrowser } from "./browsers";
+import { FirstSync } from "./FirstSync";
+import { PairingPanel } from "./PairingPanel";
+import { PairLaptop } from "./PairLaptop";
 import { isAndroid } from "./platform";
 import {
   disableQuickUnlock,
@@ -19,6 +24,17 @@ import {
   minutesLabel,
   secondsLabel,
 } from "./settingsValues";
+import {
+  Device,
+  DevicesStatus,
+  forgetLaptop,
+  listDevices,
+  pairedLaptop,
+  removeDevice,
+  sendVaultToLaptop,
+  summaryText,
+  syncNow,
+} from "./sync";
 import { getSettings, saveSettings, Settings } from "./vault";
 
 interface SettingsScreenProps {
@@ -32,12 +48,19 @@ export function SettingsScreen({ onClose }: SettingsScreenProps) {
   const [autofill, setAutofill] = useState<AutofillStatus | null>(null);
   const [browsers, setBrowsers] = useState<BrowsersStatus | null>(null);
   const [autoType, setAutoType] = useState<AutoTypeStatus | null>(null);
+  const [devices, setDevices] = useState<DevicesStatus | null>(null);
+  const [laptop, setLaptop] = useState<Device | null | undefined>(undefined);
+  const [pairing, setPairing] = useState(false);
+  const [joining, setJoining] = useState(false);
+  const [showSheet, setShowSheet] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     getSettings().then(setSettings, (err) => setError(String(err)));
     quickUnlockStatus().then(setFingerprint, (err) => setError(String(err)));
+    refreshDevices();
     if (!isAndroid) {
       listBrowsers().then(setBrowsers, (err) => setError(String(err)));
       autoTypeStatus().then(setAutoType, (err) => setError(String(err)));
@@ -52,6 +75,74 @@ export function SettingsScreen({ onClose }: SettingsScreenProps) {
     document.addEventListener("visibilitychange", handleVisibility);
     return () => document.removeEventListener("visibilitychange", handleVisibility);
   }, []);
+
+  /** The laptop's paired phones, or the phone's paired laptop. */
+  function refreshDevices() {
+    if (isAndroid) pairedLaptop().then(setLaptop, (err) => setError(String(err)));
+    else listDevices().then(setDevices, (err) => setError(String(err)));
+  }
+
+  /** Windows: saves a checked copy of the vault to a drive the user picks. */
+  async function backUp() {
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const saved = await backupToDrive();
+      if (saved) setNotice(`Backup saved and checked: ${saved}`);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  /** Phone: merges with the laptop both ways, or starts the first sync (join). */
+  async function sync() {
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const outcome = await syncNow();
+      if (outcome.kind === "needsJoin") setJoining(true);
+      else setNotice(`Synced with the laptop: ${summaryText(outcome.summary)}.`);
+      refreshDevices();
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  /** Laptop: removes a phone (`id`), or phone: forgets the laptop (no `id`). */
+  async function unpair(id?: string) {
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await (id === undefined ? forgetLaptop() : removeDevice(id));
+      refreshDevices();
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  /** Phone, after losing the laptop: sends this phone's vault to the newly paired laptop. */
+  async function sendVault() {
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await sendVaultToLaptop();
+      setNotice("The vault was sent. Unlock it on the laptop with your master password.");
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function askForNotifications() {
     setError(null);
@@ -120,6 +211,8 @@ export function SettingsScreen({ onClose }: SettingsScreenProps) {
       setSaving(false);
     }
   }
+
+  if (showSheet) return <EmergencySheet onClose={() => setShowSheet(false)} />;
 
   return (
     <div className="entry-details settings-screen">
@@ -202,6 +295,132 @@ export function SettingsScreen({ onClose }: SettingsScreenProps) {
               </div>
             ))
           )}
+        </section>
+      )}
+
+      {devices && (
+        <section className="settings-section">
+          <h3>Devices</h3>
+          {devices.problem && <p className="code-error">{devices.problem}</p>}
+          {devices.devices.length === 0 ? (
+            <p className="hint">No phone is paired. Paired phones sync with this laptop over your Wi-Fi.</p>
+          ) : (
+            devices.devices.map((device) => (
+              <div className="value-row" key={device.id}>
+                <span>
+                  {device.name}
+                  <span className="hint"> · {lastSyncLabel(device)}</span>
+                </span>
+                <button
+                  type="button"
+                  className="link-button"
+                  onClick={() => void unpair(device.id)}
+                  disabled={saving}
+                >
+                  Remove
+                </button>
+              </div>
+            ))
+          )}
+          {pairing ? (
+            <PairingPanel
+              onPaired={() => {
+                setPairing(false);
+                refreshDevices();
+              }}
+              onCancel={() => setPairing(false)}
+            />
+          ) : (
+            <div className="form-buttons">
+              <button type="button" className="secondary-button" onClick={() => setPairing(true)}>
+                Add a device
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+
+      {isAndroid && laptop !== undefined && (
+        <section className="settings-section">
+          <h3>Sync</h3>
+          {joining ? (
+            <FirstSync
+              onDone={(message) => {
+                setJoining(false);
+                setNotice(message);
+                refreshDevices();
+              }}
+              onCancel={() => setJoining(false)}
+            />
+          ) : pairing ? (
+            <PairLaptop
+              onPaired={() => {
+                setPairing(false);
+                refreshDevices();
+              }}
+              onCancel={() => setPairing(false)}
+            />
+          ) : (
+            <>
+              <p>
+                {laptop
+                  ? `Paired with ${laptop.name} · ${lastSyncLabel(laptop)}.`
+                  : "This phone isn't paired with a laptop yet."}
+              </p>
+              <div className="form-buttons">
+                {laptop && (
+                  <button type="button" className="primary-button" onClick={() => void sync()} disabled={saving}>
+                    {saving ? "Working…" : "Sync now"}
+                  </button>
+                )}
+                <button type="button" className="secondary-button" onClick={() => setPairing(true)} disabled={saving}>
+                  {laptop ? "Pair again" : "Pair with laptop"}
+                </button>
+                {laptop && (
+                  <button type="button" className="link-button" onClick={() => void unpair()} disabled={saving}>
+                    Forget this laptop
+                  </button>
+                )}
+              </div>
+              <p className="hint">
+                Open DLOCK on the laptop (unlocked) and use the same Wi-Fi. Each sync keeps backups of the vault on both
+                devices.
+              </p>
+              {laptop && (
+                <>
+                  <p className="hint">
+                    Lost the laptop? Install DLOCK on the new one, choose "Receive my vault from a phone", pair this
+                    phone with it, then:
+                  </p>
+                  <div className="form-buttons">
+                    <button type="button" className="secondary-button" onClick={() => void sendVault()} disabled={saving}>
+                      Send my vault to this laptop
+                    </button>
+                  </div>
+                </>
+              )}
+              {notice && <p>{notice}</p>}
+            </>
+          )}
+        </section>
+      )}
+
+      {!isAndroid && (
+        <section className="settings-section">
+          <h3>Backup</h3>
+          <p>
+            Save a copy of the encrypted vault to a USB stick or external drive now and then, and keep the emergency
+            sheet with it. The copy opens with your master password in DLOCK, KeePassXC or KeePassDX.
+          </p>
+          <div className="form-buttons">
+            <button type="button" className="secondary-button" onClick={() => void backUp()} disabled={saving}>
+              Back up to a drive…
+            </button>
+            <button type="button" className="secondary-button" onClick={() => setShowSheet(true)} disabled={saving}>
+              Emergency sheet
+            </button>
+          </div>
+          {notice && <p>{notice}</p>}
         </section>
       )}
 
@@ -308,4 +527,9 @@ export function SettingsScreen({ onClose }: SettingsScreenProps) {
       )}
     </div>
   );
+}
+
+/** "last synced 29/11/2026" or "never synced". */
+function lastSyncLabel(device: Device): string {
+  return device.lastSync === null ? "never synced" : `last synced ${new Date(device.lastSync * 1000).toLocaleString()}`;
 }

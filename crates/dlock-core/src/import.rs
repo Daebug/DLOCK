@@ -443,14 +443,14 @@ fn plan<'a>(db: &Database, csv: &'a CsvData, mapping: &[Field]) -> Result<Vec<Pl
 /// Which login an entry or row is, for finding duplicates: its website (trimmed, any case, no
 /// trailing `/`) and username (trimmed). Entries with neither are told apart by their title.
 #[derive(PartialEq, Eq, Hash)]
-struct LoginKey {
+pub(crate) struct LoginKey {
     url: String,
     username: String,
     title: String,
 }
 
 impl LoginKey {
-    fn new(title: &str, url: &str, username: &str) -> Self {
+    pub(crate) fn new(title: &str, url: &str, username: &str) -> Self {
         let url = url.trim().trim_end_matches('/').to_lowercase();
         let username = username.trim().to_string();
         let title = if url.is_empty() && username.is_empty() {

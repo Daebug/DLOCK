@@ -2,11 +2,14 @@ mod clipboard;
 mod commands;
 mod import;
 mod shared;
+mod sync;
 
 #[cfg(target_os = "android")]
 mod android_bridge;
 #[cfg(windows)]
 mod autotype;
+#[cfg(windows)]
+mod backup;
 #[cfg(windows)]
 mod browser;
 #[cfg(windows)]
@@ -19,6 +22,7 @@ mod windows_hello;
 use clipboard::ClipboardState;
 use commands::VaultState;
 use import::ImportState;
+use sync::SyncState;
 use tauri::{Emitter, Manager, RunEvent};
 use zeroizing_alloc::ZeroAlloc;
 
@@ -46,9 +50,13 @@ pub fn run() {
             app.manage(VaultState(&shared::SESSION));
             app.manage(ClipboardState::default());
             app.manage(ImportState::new(dir.join(IMPORT_REMINDER_FILE_NAME)));
+            app.manage(SyncState::new(&dir, dir.join(shared::VAULT_FILE_NAME)));
             let handle = app.handle().clone();
             shared::SESSION.set_on_lock(move || {
                 handle.state::<ImportState>().clear();
+                // A pairing QR on screen stops working, and a first-sync preview (the laptop's
+                // decrypted vault) is dropped, when the vault locks.
+                let _ = handle.state::<SyncState>().forget_pending();
                 clipboard::clear_copy(&handle, None);
                 // The UI re-reads the status when it becomes visible, so a missed event is harmless.
                 let _ = handle.emit(VAULT_LOCKED_EVENT, ());
@@ -65,6 +73,7 @@ pub fn run() {
                     autotype::register(app.handle(), hwnd);
                 }
                 browser_pipe::start(app.handle().clone());
+                sync::start(app.handle().clone());
             }
             Ok(())
         })
@@ -93,6 +102,21 @@ pub fn run() {
             import::cancel_import,
             import::import_leftover,
             import::delete_import_file,
+            sync::confirm_pairing,
+            sync::start_pairing,
+            sync::pairing_request,
+            sync::stop_pairing,
+            sync::list_devices,
+            sync::remove_device,
+            sync::pair_with_laptop,
+            sync::paired_laptop,
+            sync::get_vault_from_laptop,
+            sync::send_vault_to_laptop,
+            sync::sync_now,
+            sync::prepare_join,
+            sync::apply_join,
+            sync::cancel_join,
+            sync::forget_laptop,
             #[cfg(windows)]
             browser::pending_browser_approval,
             #[cfg(windows)]
@@ -119,6 +143,8 @@ pub fn run() {
             autotype::cancel_auto_type,
             #[cfg(windows)]
             autotype::auto_type,
+            #[cfg(windows)]
+            backup::backup_to_drive,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

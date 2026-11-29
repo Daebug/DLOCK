@@ -75,7 +75,8 @@ impl Session {
     }
 
     /// The master password of the unlocked vault. Only for encrypting it with the phone's Keystore
-    /// for fingerprint unlock; never shown, logged or sent to the UI.
+    /// for fingerprint unlock and for opening another device's copy of the vault during sync;
+    /// never shown, logged or sent to the UI.
     pub fn master_password(&self) -> Result<&SecretString, VaultError> {
         self.unlocked.as_ref().map(|u| &u.password).ok_or(VaultError::Locked)
     }
@@ -100,6 +101,18 @@ impl Session {
             unlocked.db = before;
         }
         result
+    }
+
+    /// Replaces the unlocked vault with `db`, encrypted with `password` from now on (the first sync
+    /// takes the laptop's vault and master password). Safely saved with backups; on error the
+    /// session stays as it was.
+    pub fn replace(&mut self, mut db: Database, password: SecretString) -> Result<(), VaultError> {
+        if !self.is_unlocked() {
+            return Err(VaultError::Locked);
+        }
+        vault_file::save(&mut db, &self.path, password.expose_secret(), DEFAULT_BACKUPS)?;
+        self.unlocked = Some(Unlocked { db, password });
+        Ok(())
     }
 
     /// Safely saves the vault to its file, keeping backups (see [`vault_file::save`]).

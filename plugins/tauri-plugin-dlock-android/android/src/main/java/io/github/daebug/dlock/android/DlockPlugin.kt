@@ -24,7 +24,12 @@ import app.tauri.plugin.Plugin
  * WebView (DLOCK's UI) exists. Its commands are called from the UI (`src/androidPlugin.ts`); the
  * master password never passes through them.
  */
-@TauriPlugin(permissions = [Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = "notifications")])
+@TauriPlugin(
+  permissions = [
+    Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = "notifications"),
+    Permission(strings = [Manifest.permission.ACCESS_LOCAL_NETWORK], alias = "localNetwork"),
+  ]
+)
 class DlockPlugin(private val activity: Activity) : Plugin(activity) {
   private val fingerprintUnlock by lazy { QuickUnlock(activity.applicationContext) }
 
@@ -110,6 +115,25 @@ class DlockPlugin(private val activity: Activity) : Plugin(activity) {
 
   @PermissionCallback
   private fun notificationsAnswered(invoke: Invoke) = invoke.resolve(autofillStatusObject())
+
+  /**
+   * `{ granted }`: whether DLOCK may connect to devices on the local network (Wi-Fi sync). Android
+   * 17+ (API 37) asks the user once; older versions allow it without asking.
+   */
+  @Command
+  fun requestLocalNetwork(invoke: Invoke) {
+    if (Build.VERSION.SDK_INT >= 37 && !localNetworkAllowed()) {
+      return requestPermissionForAlias("localNetwork", invoke, "localNetworkAnswered")
+    }
+    invoke.resolve(JSObject().apply { put("granted", localNetworkAllowed()) })
+  }
+
+  @PermissionCallback
+  private fun localNetworkAnswered(invoke: Invoke) =
+    invoke.resolve(JSObject().apply { put("granted", localNetworkAllowed()) })
+
+  private fun localNetworkAllowed() = Build.VERSION.SDK_INT < 37 ||
+    activity.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
 
   private fun autofillStatusObject() = JSObject().apply {
     put("enabled", activity.getSystemService(AutofillManager::class.java)?.hasEnabledAutofillServices() == true)
