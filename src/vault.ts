@@ -36,6 +36,18 @@ export interface EntrySummary {
   modified: number | null;
   /** Whether the entry has 2FA (shown in the Codes view). */
   hasOtp: boolean;
+  /** Whether the entry is a Wi-Fi network (in the vault's top-level "Wi-Fi" group). */
+  wifi: boolean;
+}
+
+/** One entry in Recently Deleted. */
+export interface DeletedRow {
+  id: string;
+  title: string;
+  username: string;
+  url: string;
+  /** When it was deleted: Unix time in milliseconds, or null if the vault doesn't record it. */
+  deleted: number | null;
 }
 
 /** An entry's 2FA settings. The secret key never reaches the UI. */
@@ -73,6 +85,15 @@ export interface EntryDetails {
   /** The entry's 2FA, or null if it has none or it can't be read (then `otpError` says why). */
   otp: OtpInfo | null;
   otpError: string | null;
+  /** The entry's passkey (site and account only), if it has one. */
+  passkey: PasskeyInfo | null;
+}
+
+export interface PasskeyInfo {
+  site: string;
+  username: string;
+  /** DLOCK can sign in with it (ES256); other kinds work in KeePassXC only. */
+  usable: boolean;
 }
 
 /** Entries outside the Recycle Bin, unsorted. */
@@ -103,9 +124,11 @@ export function listOtpCodes(): Promise<OtpCodeRow[]> {
  * in Rust; null when it shows no QR code. The link holds the secret: keep it only in the entry
  * form until it's saved.
  */
-/** With `pairing`, looks for the laptop's pairing code instead of a 2FA link. */
-export function decodeQrImage(picture: string, pairing = false): Promise<string | null> {
-  return invoke<string | null>("decode_qr_image", { picture, pairing });
+/** Which QR code to look for: a 2FA link, the laptop's pairing code, or another DLOCK's sharing code. */
+export type QrKind = "otp" | "pairing" | "share";
+
+export function decodeQrImage(picture: string, kind: QrKind = "otp"): Promise<string | null> {
+  return invoke<string | null>("decode_qr_image", { picture, kind });
 }
 
 /** What the UI sends to create or change an entry. */
@@ -130,9 +153,64 @@ export type OtpChange =
   | { kind: "setupKey"; key: string }
   | { kind: "link"; link: string };
 
-/** Adds an entry and saves the vault; resolves to the new entry's id. */
-export function createEntry(entry: EntryInput): Promise<string> {
-  return invoke<string>("create_entry", { entry });
+/** Adds an entry (with `wifi`, a Wi-Fi network) and saves the vault; resolves to the new entry's id. */
+export function createEntry(entry: EntryInput, wifi = false): Promise<string> {
+  return invoke<string>("create_entry", { entry, wifi });
+}
+
+/** What the security audit found for one entry (entries without findings aren't listed). */
+export interface AuditRow {
+  id: string;
+  weak: boolean;
+  /** How many other logins use the same password (0 = not reused). */
+  reusedWith: number;
+  /** A login with a website and no 2FA. */
+  missingOtp: boolean;
+}
+
+/** The local security audit; never returns passwords. */
+export function securityAudit(): Promise<AuditRow[]> {
+  return invoke<AuditRow[]>("security_audit");
+}
+
+/** A password found in known data breaches. */
+export interface LeakRow {
+  id: string;
+  /** How often it appears in the breach data. */
+  count: number;
+}
+
+/**
+ * Checks every password with Have I Been Pwned (only the first 5 characters of each password's
+ * SHA-1 are sent, from Rust). Refused unless the setting is on.
+ */
+export function checkLeakedPasswords(): Promise<LeakRow[]> {
+  return invoke<LeakRow[]>("check_leaked_passwords");
+}
+
+/** The last leak check's results still in use, or null if none ran since unlocking. */
+export function leakedPasswords(): Promise<LeakRow[] | null> {
+  return invoke<LeakRow[] | null>("leaked_passwords");
+}
+
+/** Entries in Recently Deleted, unsorted. */
+export function listDeleted(): Promise<DeletedRow[]> {
+  return invoke<DeletedRow[]>("list_deleted");
+}
+
+/** Moves an entry out of Recently Deleted, back to where it was. */
+export function restoreEntry(id: string): Promise<void> {
+  return invoke("restore_entry", { id });
+}
+
+/** Deletes an entry in Recently Deleted for good (on the other devices too, at the next sync). */
+export function purgeEntry(id: string): Promise<void> {
+  return invoke("purge_entry", { id });
+}
+
+/** Deletes everything in Recently Deleted for good; resolves to how many entries. */
+export function emptyRecentlyDeleted(): Promise<number> {
+  return invoke<number>("empty_recently_deleted");
 }
 
 export function updateEntry(id: string, entry: EntryInput): Promise<void> {
@@ -272,6 +350,10 @@ export interface Settings {
   quickUnlock: boolean;
   /** Days fingerprint unlock works after the master password was last typed. */
   masterPasswordDays: number;
+  /** Days entries stay in Recently Deleted before they are deleted for good (0 = never). */
+  recentlyDeletedDays: number;
+  /** The online leak check (Have I Been Pwned) may be used; off by default. */
+  breachCheck: boolean;
 }
 
 export function getSettings(): Promise<Settings> {

@@ -22,6 +22,8 @@ interface EntryDetailsProps {
   onBack: () => void;
   onEdit: () => void;
   onDeleted: () => void;
+  /** Share this entry with another DLOCK. */
+  onShare: () => void;
 }
 
 /**
@@ -29,7 +31,7 @@ interface EntryDetailsProps {
  * state on Hide or when this screen closes (Back or Lock). Copying happens in Rust, so copying
  * never loads the password here.
  */
-export function EntryDetails({ id, onBack, onEdit, onDeleted }: EntryDetailsProps) {
+export function EntryDetails({ id, onBack, onEdit, onDeleted, onShare }: EntryDetailsProps) {
   const [details, setDetails] = useState<Details | null>(null);
   const [password, setPassword] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -137,6 +139,15 @@ export function EntryDetails({ id, onBack, onEdit, onDeleted }: EntryDetailsProp
               </Field>
             )}
             {details.url && <Field label="Website">{details.url}</Field>}
+            {details.passkey && (
+              <Field label="Passkey">
+                {details.passkey.site}
+                {details.passkey.username && ` · ${details.passkey.username}`}
+                {!details.passkey.usable && (
+                  <span className="hint"> (a kind DLOCK can't use yet; it works in KeePassXC)</span>
+                )}
+              </Field>
+            )}
             {details.tags.length > 0 && <Field label="Tags">{details.tags.join(", ")}</Field>}
             {details.notes && (
               <Field label="Notes">
@@ -177,6 +188,9 @@ export function EntryDetails({ id, onBack, onEdit, onDeleted }: EntryDetailsProp
             <div className="form-buttons">
               <button type="button" className="danger-button" onClick={() => setConfirmingDelete(true)}>
                 Delete
+              </button>
+              <button type="button" className="secondary-button" onClick={onShare}>
+                Share…
               </button>
               <button type="button" className="primary-button" onClick={onEdit}>
                 Edit

@@ -22,6 +22,7 @@ const details: EntryDetails = {
   hasPassword: true,
   otp: null,
   otpError: null,
+  passkey: null,
 };
 
 function form(fields: Partial<EntryFormValues>): EntryFormValues {

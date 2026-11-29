@@ -30,6 +30,8 @@ pub enum QrError {
     NotOtpauth,
     #[error("the QR code isn't a DLOCK pairing code; on the laptop open Settings → Devices → Add a device")]
     NotPairing,
+    #[error("the QR code isn't a DLOCK sharing code; on the other device open Share and show its code")]
+    NotShare,
 }
 
 /// The `otpauth://` link in the first QR code of a PNG or JPEG picture that holds one.
@@ -40,6 +42,11 @@ pub fn decode_qr(bytes: &[u8]) -> Result<String, QrError> {
 /// The text of the first DLOCK pairing QR code (see [`crate::pairing`]) in a PNG or JPEG picture.
 pub fn decode_pairing_qr(bytes: &[u8]) -> Result<String, QrError> {
     decode_starting_with(bytes, crate::pairing::QR_PREFIX, QrError::NotPairing)
+}
+
+/// The text of the first DLOCK sharing QR code (see [`crate::share`]) in a PNG or JPEG picture.
+pub fn decode_share_qr(bytes: &[u8]) -> Result<String, QrError> {
+    decode_starting_with(bytes, crate::share::QR_PREFIX, QrError::NotShare)
 }
 
 /// The text of the first QR code starting with `prefix` (any case); `other` if the picture only

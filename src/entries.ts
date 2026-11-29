@@ -1,4 +1,4 @@
-import type { EntrySummary } from "./vault";
+import type { AuditRow, DeletedRow, EntrySummary, LeakRow } from "./vault";
 
 export type SortOrder = "title" | "website" | "modified" | "created";
 
@@ -9,17 +9,49 @@ export const SORT_LABELS: Record<SortOrder, string> = {
   created: "Date created",
 };
 
-/** Which entries the list shows: all of them, or only those with 2FA (Apple's "Codes"). */
-export type Section = "all" | "codes";
+/**
+ * Which entries the list shows, like Apple Passwords' sections: everything, logins (not Wi-Fi),
+ * entries with 2FA, Wi-Fi networks, or Recently Deleted (the Recycle Bin, listed separately).
+ */
+export type Section = "all" | "passwords" | "codes" | "wifi" | "security" | "deleted";
 
 export const SECTION_LABELS: Record<Section, string> = {
   all: "All",
+  passwords: "Passwords",
   codes: "Codes",
+  wifi: "Wi-Fi",
+  security: "Security",
+  deleted: "Deleted",
 };
 
-/** The entries that belong in a section. */
+/** What a section says when it has no entries. */
+export const SECTION_EMPTY: Record<Section, string> = {
+  all: "No entries yet.",
+  passwords: "No passwords yet.",
+  codes: "No entries with 2FA codes yet.",
+  wifi: "No Wi-Fi networks yet.",
+  security: "No security problems found.",
+  deleted: "Nothing in Recently Deleted.",
+};
+
+/**
+ * The entries that belong in a section. Security and Recently Deleted have their own lists (the
+ * audit's findings, the Recycle Bin), so they take none of these.
+ */
 export function filterSection<T extends EntrySummary>(entries: readonly T[], section: Section): T[] {
-  return section === "codes" ? entries.filter((entry) => entry.hasOtp) : [...entries];
+  switch (section) {
+    case "all":
+      return [...entries];
+    case "passwords":
+      return entries.filter((entry) => !entry.wifi);
+    case "codes":
+      return entries.filter((entry) => entry.hasOtp);
+    case "wifi":
+      return entries.filter((entry) => entry.wifi);
+    case "security":
+    case "deleted":
+      return [];
+  }
 }
 
 /** The second line of a list row: the website when sorting by website, else the username. */
@@ -103,4 +135,54 @@ const comparators: Record<SortOrder, (a: EntrySummary, b: EntrySummary) => numbe
 /** A sorted copy; ties are ordered by title. */
 export function sortEntries<T extends EntrySummary>(entries: readonly T[], order: SortOrder): T[] {
   return [...entries].sort(comparators[order]);
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** "Deleted today", "Deleted 3 days ago"…; `deleted` and `now` in Unix milliseconds. */
+export function deletedText(deleted: number | null, now: number): string {
+  if (deleted === null) {
+    return "Deletion date unknown";
+  }
+  const days = Math.max(0, Math.floor((now - deleted) / DAY_MS));
+  return days === 0 ? "Deleted today" : days === 1 ? "Deleted yesterday" : `Deleted ${days} days ago`;
+}
+
+/** Recently Deleted rows, most recently deleted first; unknown dates last, then by title. */
+export function sortDeleted(rows: readonly DeletedRow[]): DeletedRow[] {
+  return [...rows].sort(
+    (a, b) => compareNewestFirst(a.deleted, b.deleted) || compareText(a.title, b.title) || (a.id < b.id ? -1 : 1),
+  );
+}
+
+/** The Security section's groups, each sorted by title (an entry can be in several). */
+export interface AuditGroups<T> {
+  leaked: T[];
+  weak: T[];
+  reused: T[];
+  missingOtp: T[];
+}
+
+/**
+ * Matches the audit's findings and the leak check's results to the listed entries (findings for
+ * entries not listed are dropped).
+ */
+export function groupAudit<T extends EntrySummary>(
+  rows: readonly AuditRow[],
+  leaks: readonly LeakRow[],
+  entries: readonly T[],
+): AuditGroups<T> {
+  const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  const listed = (ids: string[]) =>
+    sortEntries(
+      ids.flatMap((id) => byId.get(id) ?? []),
+      "title",
+    );
+  const pick = (keep: (row: AuditRow) => boolean) => listed(rows.filter(keep).map((row) => row.id));
+  return {
+    leaked: listed(leaks.map((leak) => leak.id)),
+    weak: pick((row) => row.weak),
+    reused: pick((row) => row.reusedWith > 0),
+    missingOtp: pick((row) => row.missingOtp),
+  };
 }

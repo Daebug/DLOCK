@@ -9,12 +9,14 @@ import { EntryDetails } from "./EntryDetails";
 import { EntryForm } from "./EntryForm";
 import { EntryList } from "./EntryList";
 import { ImportScreen } from "./ImportScreen";
+import { ReceiveShare } from "./ReceiveShare";
 import { LeftoverCsvWarning } from "./LeftoverCsvWarning";
 import { NewDeviceSetup } from "./NewDeviceSetup";
 import { checkNewPassword } from "./passwordCheck";
 import { isAndroid } from "./platform";
 import { afterMasterUnlock, QUICK_UNLOCK_NAME, quickUnlock, quickUnlockStatus } from "./quickUnlock";
 import { SettingsScreen } from "./SettingsScreen";
+import { ShareScreen } from "./ShareScreen";
 import { onVaultSynced, summaryText } from "./sync";
 import { useNotice } from "./useNotice";
 import {
@@ -33,8 +35,10 @@ import {
 type View =
   | { kind: "list" }
   | { kind: "details"; id: string }
-  | { kind: "form"; id: string | null }
+  | { kind: "form"; id: string | null; wifi?: boolean }
   | { kind: "import" }
+  | { kind: "share"; ids: string[] }
+  | { kind: "receive" }
   | { kind: "settings" };
 
 const LIST: View = { kind: "list" };
@@ -234,6 +238,16 @@ function App() {
               <button
                 type="button"
                 className="secondary-button"
+                onClick={() => setView({ kind: "share", ids: [] })}
+                disabled={busy}
+              >
+                Share…
+              </button>
+            )}
+            {view.kind === "list" && (
+              <button
+                type="button"
+                className="secondary-button"
                 onClick={() => setView({ kind: "settings" })}
                 disabled={busy}
               >
@@ -244,7 +258,7 @@ function App() {
               <button
                 type="button"
                 className="secondary-button"
-                onClick={() => setView({ kind: "form", id: null })}
+                onClick={() => setView({ kind: "form", id: null, wifi: section === "wifi" })}
                 disabled={busy}
               >
                 + New
@@ -274,17 +288,27 @@ function App() {
               onBack={() => setView(LIST)}
               onEdit={() => setView({ kind: "form", id: view.id })}
               onDeleted={() => setView(LIST)}
+              onShare={() => setView({ kind: "share", ids: [view.id] })}
             />
           )}
           {view.kind === "form" && (
             <EntryForm
               key={view.id ?? "new"}
               id={view.id}
+              wifi={view.wifi}
               onSaved={(id) => setView({ kind: "details", id })}
               onCancel={() => setView(view.id === null ? LIST : { kind: "details", id: view.id })}
             />
           )}
-          {view.kind === "settings" && <SettingsScreen onClose={() => setView(LIST)} />}
+          {view.kind === "settings" && <SettingsScreen onClose={() => setView(LIST)} onExported={checkLeftoverCsv} />}
+          {view.kind === "share" && (
+            <ShareScreen
+              initialIds={view.ids}
+              onReceive={() => setView({ kind: "receive" })}
+              onClose={() => setView(LIST)}
+            />
+          )}
+          {view.kind === "receive" && <ReceiveShare onClose={() => setView(LIST)} />}
           {view.kind === "import" && (
             <ImportScreen
               onClose={() => setView(LIST)}

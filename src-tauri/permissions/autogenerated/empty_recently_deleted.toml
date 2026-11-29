@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-empty-recently-deleted"
+description = "Enables the empty_recently_deleted command without any pre-configured scope."
+commands.allow = ["empty_recently_deleted"]
+
+[[permission]]
+identifier = "deny-empty-recently-deleted"
+description = "Denies the empty_recently_deleted command without any pre-configured scope."
+commands.deny = ["empty_recently_deleted"]

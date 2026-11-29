@@ -23,6 +23,8 @@ fn defaults_are_strict() {
     assert!(defaults.lock_on_screen_off);
     assert!(!defaults.quick_unlock);
     assert_eq!(defaults.master_password_days, 7);
+    assert_eq!(defaults.recently_deleted_days, 30);
+    assert!(!defaults.breach_check, "nothing goes online unless turned on");
 }
 
 #[test]
@@ -39,6 +41,8 @@ fn saved_settings_load_again() {
         lock_on_screen_off: false,
         quick_unlock: true,
         master_password_days: 30,
+        recently_deleted_days: 0,
+        breach_check: true,
     };
     settings::save(&path, &Settings::default()).expect("save defaults");
     settings::save(&path, &changed).expect("save over the existing file");
@@ -50,6 +54,8 @@ fn saved_settings_load_again() {
 fn a_damaged_file_gives_the_defaults() {
     let path = settings_path("damaged");
     fs::write(&path, "{ not json").expect("write file");
+    let keep = Settings { recently_deleted_days: 366, ..Settings::default() };
+    assert!(matches!(settings::save(&path, &keep), Err(SettingsError::RecentlyDeletedDaysOutOfRange)));
     assert_eq!(settings::load(&path), Settings::default());
 }
 
@@ -82,5 +88,7 @@ fn save_refuses_values_out_of_range_and_keeps_the_old_file() {
         let interval = Settings { master_password_days: days, ..Settings::default() };
         assert!(matches!(settings::save(&path, &interval), Err(SettingsError::MasterPasswordDaysOutOfRange)));
     }
+    let keep = Settings { recently_deleted_days: 366, ..Settings::default() };
+    assert!(matches!(settings::save(&path, &keep), Err(SettingsError::RecentlyDeletedDaysOutOfRange)));
     assert_eq!(settings::load(&path), Settings::default());
 }

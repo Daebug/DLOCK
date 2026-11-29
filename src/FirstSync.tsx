@@ -1,11 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { applyJoin, cancelJoin, joinCounts, JoinPreview, JoinRow, prepareJoin, summaryText, syncNow } from "./sync";
-
-const STATUS_LABELS: Record<JoinRow["status"], string> = {
-  new: "Added",
-  duplicate: "Already there, skipped",
-  similar: "Added, looks like one already there",
-};
+import { JoinPreviewList } from "./JoinPreviewList";
+import { applyJoin, cancelJoin, joinCounts, JoinPreview, prepareJoin, summaryText, syncNow } from "./sync";
 
 interface FirstSyncProps {
   /** Done: what to tell the user. */
@@ -120,19 +115,7 @@ export function FirstSync({ onDone, onCancel }: FirstSyncProps) {
             {counts.duplicate > 0 && `, ${counts.duplicate} are already on the laptop and skipped`}
             {counts.similar > 0 && `; ${counts.similar} look like entries already there, so check them later`}.
           </p>
-          <ul className="join-preview">
-            {preview.rows.map((row) => (
-              <li key={row.id}>
-                <span>
-                  {row.title || "(no title)"}
-                  {row.username && <span className="hint"> · {row.username}</span>}
-                  {row.group && <span className="hint"> · {row.group}</span>}
-                  {row.hasOtp && <span className="hint"> · 2FA</span>}
-                </span>
-                <span className={row.status === "similar" ? "code-error" : "hint"}>{STATUS_LABELS[row.status]}</span>
-              </li>
-            ))}
-          </ul>
+          <JoinPreviewList preview={preview} />
           <div className="form-buttons">
             <button type="button" className="primary-button" onClick={() => void combine()} disabled={busy}>
               {busy ? "Working…" : "Combine vaults"}

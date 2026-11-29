@@ -96,6 +96,26 @@ class DlockPlugin(private val activity: Activity) : Plugin(activity) {
     invoke.resolve()
   }
 
+  /** `{ supported }`: this Android can use DLOCK's passkeys (Android 14+). */
+  @Command
+  fun passkeyStatus(invoke: Invoke) =
+    invoke.resolve(JSObject().apply { put("supported", Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) })
+
+  /**
+   * Opens Android's "Passwords, passkeys & accounts" settings, where DLOCK is turned on as a
+   * passkey provider (Android 14+).
+   */
+  @Command
+  fun openPasskeySettings(invoke: Invoke) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return invoke.reject("Passkeys need Android 14 or newer.")
+    try {
+      androidx.credentials.CredentialManager.create(activity).createSettingsPendingIntent().send()
+    } catch (e: android.app.PendingIntent.CanceledException) {
+      activity.startActivity(Intent(Settings.ACTION_SETTINGS))
+    }
+    invoke.resolve()
+  }
+
   /**
    * Asks for permission to show notifications (Android 13+). If notifications were turned off in
    * Android's settings instead, opens DLOCK's notification settings. Answers with [autofillStatus].

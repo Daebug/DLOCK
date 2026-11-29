@@ -59,6 +59,32 @@ internal object NativeVault {
   /** Whether DLOCK trusts this app's web domains (it's a known browser). */
   @JvmStatic external fun isBrowser(packageName: String): Boolean
 
+  /**
+   * Passkeys for a sign-in request (WebAuthn JSON) from the browser-verified web [origin], as a JSON
+   * list of `{entryId, title, username}`.
+   */
+  @JvmStatic external fun passkeyMatches(requestJson: String, origin: String): String
+
+  /**
+   * Creates a passkey (saves the vault; slow) and returns the registration response JSON.
+   * [clientDataHash] is base64url ("" if the browser sent none).
+   */
+  @JvmStatic external fun passkeyRegister(
+    requestJson: String,
+    origin: String,
+    clientDataHash: String,
+    userVerified: Boolean,
+  ): String
+
+  /** Signs in with the passkey in entry [entryId]; returns the assertion response JSON. */
+  @JvmStatic external fun passkeySignIn(
+    entryId: String,
+    requestJson: String,
+    origin: String,
+    clientDataHash: String,
+    userVerified: Boolean,
+  ): String
+
   /** No DLOCK screen is visible anymore: the background lock time starts. */
   @JvmStatic external fun wentToBackground()
 

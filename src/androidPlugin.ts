@@ -17,6 +17,17 @@ export function autofillStatus(): Promise<AutofillStatus> {
 }
 
 /** Opens Android's autofill-service choice with DLOCK suggested. */
+/** Whether this phone can use DLOCK's passkeys (Android 14+). */
+export async function passkeysSupported(): Promise<boolean> {
+  const { supported } = await invoke<{ supported: boolean }>("plugin:dlock-android|passkey_status");
+  return supported;
+}
+
+/** Opens Android's "Passwords, passkeys & accounts", where DLOCK is turned on for passkeys. */
+export async function openPasskeySettings(): Promise<void> {
+  await invoke("plugin:dlock-android|open_passkey_settings");
+}
+
 export async function openAutofillSettings(): Promise<void> {
   await invoke("plugin:dlock-android|open_autofill_settings");
 }

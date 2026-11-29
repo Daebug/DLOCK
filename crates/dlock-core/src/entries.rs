@@ -5,9 +5,12 @@
 //! The change functions only change the vault in memory; save with [`crate::session::Session::edit`].
 
 use keepass::Database;
-use keepass::db::{Entry, EntryRef, GroupId, Times, Value, fields};
+use keepass::db::{Entry, EntryId, EntryRef, GroupId, Times, Value, fields};
 use serde::{Deserialize, Serialize};
 
+use crate::join;
+use crate::passkey::{self, PasskeyInfo};
+use crate::session::Session;
 use crate::totp::{self, OtpCode, OtpInfo, OtpSettings};
 use crate::vault::VaultError;
 
@@ -27,6 +30,20 @@ pub struct EntrySummary {
     pub modified: Option<i64>,
     /// Whether the entry has 2FA (shown in the Codes view).
     pub has_otp: bool,
+    /// Whether the entry is a Wi-Fi network (in the top-level [`WIFI_GROUP`]).
+    pub wifi: bool,
+}
+
+/// One entry in Recently Deleted (the Recycle Bin).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeletedRow {
+    pub id: String,
+    pub title: String,
+    pub username: String,
+    pub url: String,
+    /// When the entry was moved to the Recycle Bin: Unix time in milliseconds, `None` if unknown.
+    pub deleted: Option<i64>,
 }
 
 /// What the entry details screen shows. Has no password, only whether one is set.
@@ -44,6 +61,8 @@ pub struct EntryDetails {
     pub otp: Option<OtpInfo>,
     /// Why the entry's 2FA can't be shown, if its `otp` field is unreadable.
     pub otp_error: Option<String>,
+    /// The entry's passkey (site and account only), if it has one.
+    pub passkey: Option<PasskeyInfo>,
 }
 
 /// One row of the Codes view: the current code, or why there is none.
@@ -122,6 +141,9 @@ impl OtpUpdate {
 /// KeePass's built-in trash icon, which KeePassXC gives the Recycle Bin.
 const TRASH_ICON: usize = 43;
 
+/// The top-level group that holds Wi-Fi networks (SSID = title, password = password).
+pub const WIFI_GROUP: &str = "Wi-Fi";
+
 /// All entries outside the Recycle Bin, in no particular order.
 pub fn list_entries(db: &Database) -> Vec<EntrySummary> {
     live_entries(db)
@@ -134,6 +156,7 @@ pub fn list_entries(db: &Database) -> Vec<EntrySummary> {
             created: entry.times.creation.map(|time| time.and_utc().timestamp_millis()),
             modified: entry.times.last_modification.map(|time| time.and_utc().timestamp_millis()),
             has_otp: totp::has_otp(&entry),
+            wifi: join::group_path(db, &entry) == [WIFI_GROUP],
         })
         .collect()
 }
@@ -156,6 +179,7 @@ pub fn entry_details(db: &Database, id: &str) -> Result<EntryDetails, VaultError
         has_password: entry.get_password().is_some_and(|password| !password.is_empty()),
         otp,
         otp_error,
+        passkey: passkey::passkey_info(&entry),
     })
 }
 
@@ -188,9 +212,23 @@ pub fn list_otp_codes(db: &Database, unix_seconds: u64) -> Vec<OtpCodeRow> {
 /// Adds a new entry to the vault's root group and returns its id. An invalid 2FA key or link is an
 /// error, and the vault is left unchanged.
 pub fn create_entry(db: &mut Database, input: &EntryInput) -> Result<String, VaultError> {
+    let root = db.root().id();
+    create_entry_in(db, root, input)
+}
+
+/// Adds a new Wi-Fi network (title = network name) to the [`WIFI_GROUP`], creating the group if the
+/// vault has none, and returns its id.
+pub fn create_wifi_entry(db: &mut Database, input: &EntryInput) -> Result<String, VaultError> {
+    // Checked before the group is created, so an invalid 2FA key leaves the vault unchanged.
+    input.otp.parse(input)?;
+    let group = join::group_for(db, &[WIFI_GROUP.to_string()])?;
+    create_entry_in(db, group, input)
+}
+
+fn create_entry_in(db: &mut Database, group: GroupId, input: &EntryInput) -> Result<String, VaultError> {
     let otp = input.otp.parse(input)?;
-    let mut root = db.root_mut();
-    let mut entry = root.add_entry();
+    let mut group = db.group_mut(group).ok_or(VaultError::EntryNotFound)?;
+    let mut entry = group.add_entry();
     for (name, text) in input_fields(input) {
         let value = value_for(&entry, name, text);
         entry.set(name, value);
@@ -260,6 +298,126 @@ pub fn delete_entry(db: &mut Database, id: &str) -> Result<(), VaultError> {
     Ok(())
 }
 
+/// The entries in Recently Deleted (the Recycle Bin and its sub-groups), in no particular order.
+pub fn list_deleted(db: &Database) -> Vec<DeletedRow> {
+    let Some(bin) = db.recycle_bin().map(|group| group.id()) else {
+        return Vec::new();
+    };
+    db.iter_all_entries()
+        .filter(|entry| is_inside(db, entry, bin))
+        .map(|entry| DeletedRow {
+            id: entry.id().to_string(),
+            title: field(&entry, fields::TITLE),
+            username: field(&entry, fields::USERNAME),
+            url: field(&entry, fields::URL),
+            deleted: entry.times.location_changed.map(|time| time.and_utc().timestamp_millis()),
+        })
+        .collect()
+}
+
+/// Moves an entry out of Recently Deleted, back to the group it was deleted from (or the root group
+/// if that group is gone or deleted too). Its edit time is updated as well: sync compares a
+/// deletion on another device with the entry's edit time, so the restore wins over an older
+/// "delete for good" there.
+pub fn restore_entry(db: &mut Database, id: &str) -> Result<(), VaultError> {
+    let entry = find(db, id)?;
+    let bin = bin_holding(db, &entry)?;
+    let target = entry
+        .previous_parent()
+        .map(|group| group.id())
+        .filter(|group| !group_inside(db, *group, bin))
+        .unwrap_or_else(|| db.root().id());
+    let entry_id = entry.id();
+
+    let mut entry = db.entry_mut(entry_id).ok_or(VaultError::EntryNotFound)?;
+    // Can't fail: the target group was just found.
+    entry.move_to(target).map_err(|_| VaultError::EntryNotFound)?;
+    let now = Times::now();
+    entry.times.location_changed = Some(now);
+    entry.times.last_modification = Some(now);
+    Ok(())
+}
+
+/// Deletes an entry in Recently Deleted for good. The deletion is recorded in the vault (KeePass's
+/// deleted objects), so sync removes the entry on the other devices too.
+pub fn purge_entry(db: &mut Database, id: &str) -> Result<(), VaultError> {
+    let entry = find(db, id)?;
+    bin_holding(db, &entry)?;
+    let entry_id = entry.id();
+    remove_for_good(db, &[entry_id]);
+    Ok(())
+}
+
+/// Deletes every entry in Recently Deleted for good (recorded like [`purge_entry`]) and returns how
+/// many there were. The bin's (now empty) sub-groups are left as they are.
+pub fn empty_recently_deleted(db: &mut Database) -> usize {
+    let Some(bin) = db.recycle_bin().map(|group| group.id()) else {
+        return 0;
+    };
+    let ids: Vec<EntryId> = db
+        .iter_all_entries()
+        .filter(|entry| is_inside(db, entry, bin))
+        .map(|entry| entry.id())
+        .collect();
+    remove_for_good(db, &ids);
+    ids.len()
+}
+
+/// Deletes for good (like [`purge_entry`]) the entries in Recently Deleted that were deleted at
+/// least `days` days before `now_ms` (Unix milliseconds), and returns how many. `days == 0` keeps
+/// everything, and so does an entry whose deletion time the vault doesn't record.
+pub fn purge_older_than(db: &mut Database, days: u32, now_ms: i64) -> usize {
+    let due = due_for_purge(db, days, now_ms);
+    remove_for_good(db, &due);
+    due.len()
+}
+
+/// [`purge_older_than`] on the session's vault, saved (with backups) only if something was due, so
+/// an unlock with nothing to purge doesn't rewrite the vault.
+pub fn purge_expired(session: &mut Session, days: u32, now_ms: i64) -> Result<usize, VaultError> {
+    if due_for_purge(session.vault()?, days, now_ms).is_empty() {
+        return Ok(0);
+    }
+    session.edit(|db| Ok(purge_older_than(db, days, now_ms)))
+}
+
+fn due_for_purge(db: &Database, days: u32, now_ms: i64) -> Vec<EntryId> {
+    let Some(bin) = db.recycle_bin().map(|group| group.id()).filter(|_| days > 0) else {
+        return Vec::new();
+    };
+    let keep_ms = i64::from(days) * 24 * 60 * 60 * 1000;
+    db.iter_all_entries()
+        .filter(|entry| is_inside(db, entry, bin))
+        .filter(|entry| {
+            entry
+                .times
+                .location_changed
+                .is_some_and(|deleted| deleted.and_utc().timestamp_millis() + keep_ms <= now_ms)
+        })
+        .map(|entry| entry.id())
+        .collect()
+}
+
+/// The Recycle Bin, if the entry is inside it; otherwise [`VaultError::NotDeleted`].
+fn bin_holding(db: &Database, entry: &EntryRef<'_>) -> Result<GroupId, VaultError> {
+    db.recycle_bin()
+        .map(|group| group.id())
+        .filter(|bin| is_inside(db, entry, *bin))
+        .ok_or(VaultError::NotDeleted)
+}
+
+fn remove_for_good(db: &mut Database, ids: &[EntryId]) {
+    // keepass doesn't rebuild which entries use an attachment when it opens a vault; without this,
+    // removing an entry would also delete a file another entry still uses.
+    db.remove_unused_attachments();
+    for id in ids {
+        if let Some(mut entry) = db.entry_mut(*id) {
+            // `track_changes().remove()` records the deletion for sync; a plain `remove()` doesn't.
+            entry.track_changes().remove();
+        }
+    }
+}
+
 fn create_recycle_bin(db: &mut Database) -> GroupId {
     let bin = db
         .root_mut()
@@ -326,7 +484,12 @@ fn field(entry: &EntryRef<'_>, name: &str) -> String {
 
 /// Whether the entry is in `group` or in any group nested inside it.
 fn is_inside(db: &Database, entry: &EntryRef<'_>, group: GroupId) -> bool {
-    let mut current = Some(entry.parent().id());
+    group_inside(db, entry.parent().id(), group)
+}
+
+/// Whether `start` is `group` or a group nested inside it.
+fn group_inside(db: &Database, start: GroupId, group: GroupId) -> bool {
+    let mut current = Some(start);
     while let Some(id) = current {
         if id == group {
             return true;

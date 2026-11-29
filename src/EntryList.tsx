@@ -6,11 +6,14 @@ import {
   filterSection,
   searchEntries,
   Section,
+  SECTION_EMPTY,
   SECTION_LABELS,
   SORT_LABELS,
   SortOrder,
   sortEntries,
 } from "./entries";
+import { RecentlyDeleted } from "./RecentlyDeleted";
+import { SecurityList } from "./SecurityList";
 import { EntrySummary, listEntries } from "./vault";
 
 interface EntryListProps {
@@ -34,6 +37,8 @@ export function EntryList({
 }: EntryListProps) {
   const [entries, setEntries] = useState<EntrySummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Restoring from Recently Deleted changes the live entries: counting up reloads them.
+  const [reloads, setReloads] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -44,7 +49,7 @@ export function EntryList({
     return () => {
       active = false;
     };
-  }, []);
+  }, [reloads]);
 
   const inSection = useMemo(() => (entries === null ? [] : filterSection(entries, section)), [entries, section]);
   const shown = useMemo(() => sortEntries(searchEntries(inSection, query), sortOrder), [inSection, query, sortOrder]);
@@ -59,13 +64,10 @@ export function EntryList({
   if (entries === null) {
     return <p>Loading…</p>;
   }
-  if (entries.length === 0) {
-    return <p className="empty">No entries yet.</p>;
-  }
 
   return (
     <>
-      <div className="segmented" role="group" aria-label="Section">
+      <div className="segmented sections" role="group" aria-label="Section">
         {(Object.keys(SECTION_LABELS) as Section[]).map((key) => (
           <button
             key={key}
@@ -79,49 +81,57 @@ export function EntryList({
         ))}
       </div>
 
-      <div className="list-controls">
-        <input
-          type="search"
-          className="search-input"
-          placeholder="Search"
-          aria-label="Search entries"
-          value={query}
-          onChange={(event) => onQueryChange(event.target.value)}
-          autoComplete="off"
-          spellCheck={false}
-        />
-        <label className="sort-select">
-          Sort by
-          <select value={sortOrder} onChange={(event) => onSortOrderChange(event.target.value as SortOrder)}>
-            {Object.entries(SORT_LABELS).map(([order, label]) => (
-              <option key={order} value={order}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-
-      {inSection.length === 0 ? (
-        <p className="empty">No entries with 2FA codes yet.</p>
-      ) : shown.length === 0 ? (
-        <p className="empty">No matches.</p>
-      ) : section === "codes" ? (
-        <CodeList entries={shown} sortOrder={sortOrder} onSelect={onSelect} />
+      {section === "deleted" ? (
+        <RecentlyDeleted onRestored={() => setReloads((count) => count + 1)} />
+      ) : section === "security" ? (
+        <SecurityList entries={entries} onSelect={onSelect} />
       ) : (
-        <ul className="entry-list">
-          {shown.map((entry) => {
-            const subtitle = entrySubtitle(entry, sortOrder);
-            return (
-              <li key={entry.id}>
-                <button type="button" className="entry-row" onClick={() => onSelect(entry.id)}>
-                  <span className="entry-title">{displayTitle(entry)}</span>
-                  {subtitle && <span className="entry-subtitle">{subtitle}</span>}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        <>
+          <div className="list-controls">
+            <input
+              type="search"
+              className="search-input"
+              placeholder="Search"
+              aria-label="Search entries"
+              value={query}
+              onChange={(event) => onQueryChange(event.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <label className="sort-select">
+              Sort by
+              <select value={sortOrder} onChange={(event) => onSortOrderChange(event.target.value as SortOrder)}>
+                {Object.entries(SORT_LABELS).map(([order, label]) => (
+                  <option key={order} value={order}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          {inSection.length === 0 ? (
+            <p className="empty">{SECTION_EMPTY[section]}</p>
+          ) : shown.length === 0 ? (
+            <p className="empty">No matches.</p>
+          ) : section === "codes" ? (
+            <CodeList entries={shown} sortOrder={sortOrder} onSelect={onSelect} />
+          ) : (
+            <ul className="entry-list">
+              {shown.map((entry) => {
+                const subtitle = entrySubtitle(entry, sortOrder);
+                return (
+                  <li key={entry.id}>
+                    <button type="button" className="entry-row" onClick={() => onSelect(entry.id)}>
+                      <span className="entry-title">{displayTitle(entry)}</span>
+                      {subtitle && <span className="entry-subtitle">{subtitle}</span>}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </>
       )}
     </>
   );

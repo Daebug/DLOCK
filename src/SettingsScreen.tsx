@@ -1,8 +1,16 @@
 import { useEffect, useState } from "react";
-import { autofillStatus, AutofillStatus, openAutofillSettings, requestNotifications } from "./androidPlugin";
+import {
+  AutofillStatus,
+  autofillStatus,
+  openAutofillSettings,
+  openPasskeySettings,
+  passkeysSupported,
+  requestNotifications,
+} from "./androidPlugin";
 import { autoTypeStatus, AutoTypeStatus } from "./autoType";
 import { backupToDrive } from "./backup";
 import { EmergencySheet } from "./EmergencySheet";
+import { ExportCsv } from "./ExportCsv";
 import { BrowsersStatus, listBrowsers, removeBrowser } from "./browsers";
 import { FirstSync } from "./FirstSync";
 import { PairingPanel } from "./PairingPanel";
@@ -20,8 +28,10 @@ import {
   choicesWith,
   daysLabel,
   IDLE_LOCK_MINUTES,
+  keepDaysLabel,
   MASTER_PASSWORD_DAYS,
   minutesLabel,
+  RECENTLY_DELETED_DAYS,
   secondsLabel,
 } from "./settingsValues";
 import {
@@ -39,10 +49,12 @@ import { getSettings, saveSettings, Settings } from "./vault";
 
 interface SettingsScreenProps {
   onClose: () => void;
+  /** A CSV was exported (the app then shows its warning). */
+  onExported: () => void;
 }
 
 /** This device's settings. Each change is saved right away (Rust checks the values). */
-export function SettingsScreen({ onClose }: SettingsScreenProps) {
+export function SettingsScreen({ onClose, onExported }: SettingsScreenProps) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [fingerprint, setFingerprint] = useState<QuickUnlockStatus | null>(null);
   const [autofill, setAutofill] = useState<AutofillStatus | null>(null);
@@ -53,6 +65,8 @@ export function SettingsScreen({ onClose }: SettingsScreenProps) {
   const [pairing, setPairing] = useState(false);
   const [joining, setJoining] = useState(false);
   const [showSheet, setShowSheet] = useState(false);
+  // Android 14+ only: DLOCK can be a passkey provider.
+  const [passkeys, setPasskeys] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -66,6 +80,7 @@ export function SettingsScreen({ onClose }: SettingsScreenProps) {
       autoTypeStatus().then(setAutoType, (err) => setError(String(err)));
       return;
     }
+    passkeysSupported().then(setPasskeys, (err) => setError(String(err)));
     const refreshAutofill = () => autofillStatus().then(setAutofill, (err) => setError(String(err)));
     void refreshAutofill();
     // Coming back from Android's settings: show what changed there.
@@ -271,6 +286,51 @@ export function SettingsScreen({ onClose }: SettingsScreenProps) {
         </section>
       )}
 
+      {settings && (
+        <section className="settings-section">
+          <h3>Recently Deleted</h3>
+          <label className="field">
+            Delete for good after
+            <select
+              value={settings.recentlyDeletedDays}
+              onChange={(event) => void change({ ...settings, recentlyDeletedDays: Number(event.target.value) })}
+              disabled={saving}
+            >
+              {choicesWith(RECENTLY_DELETED_DAYS, settings.recentlyDeletedDays).map((days) => (
+                <option key={days} value={days}>
+                  {keepDaysLabel(days)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="hint">
+            Checked each time you unlock. Entries deleted for good are also removed from your other devices at
+            the next sync.
+          </p>
+        </section>
+      )}
+
+      {settings && (
+        <section className="settings-section">
+          <h3>Security</h3>
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={settings.breachCheck}
+              onChange={(event) => void change({ ...settings, breachCheck: event.target.checked })}
+              disabled={saving}
+            />
+            Check for leaked passwords (online)
+          </label>
+          <p className="hint">
+            Off by default, and the only thing in DLOCK that uses the internet. When you tap "Check for leaked
+            passwords" in the Security section, DLOCK sends Have I Been Pwned (api.pwnedpasswords.com) the first
+            5 characters of a fingerprint (SHA-1 hash) of each password, never the password itself, and compares
+            the answer on this device.
+          </p>
+        </section>
+      )}
+
       {browsers && (
         <section className="settings-section">
           <h3>Browsers</h3>
@@ -407,7 +467,7 @@ export function SettingsScreen({ onClose }: SettingsScreenProps) {
 
       {!isAndroid && (
         <section className="settings-section">
-          <h3>Backup</h3>
+          <h3>Backup and export</h3>
           <p>
             Save a copy of the encrypted vault to a USB stick or external drive now and then, and keep the emergency
             sheet with it. The copy opens with your master password in DLOCK, KeePassXC or KeePassDX.
@@ -421,6 +481,7 @@ export function SettingsScreen({ onClose }: SettingsScreenProps) {
             </button>
           </div>
           {notice && <p>{notice}</p>}
+          <ExportCsv onExported={onExported} />
         </section>
       )}
 
@@ -517,6 +578,23 @@ export function SettingsScreen({ onClose }: SettingsScreenProps) {
             Apps: DLOCK suggests entries remembered for the app. Otherwise pick "Choose from DLOCK…" and tick
             "Remember for this app". Websites match the entry's URL, including its subdomains.
           </p>
+        </section>
+      )}
+
+      {isAndroid && passkeys && (
+        <section className="settings-section">
+          <h3>Passkeys</h3>
+          <p>
+            DLOCK can save and use passkeys for websites in Chrome, Brave and other supported browsers (not in
+            apps). Each time, Android asks for your fingerprint or screen lock. Passkeys sync with your other devices
+            and work in KeePassXC.
+          </p>
+          <div className="form-buttons">
+            <button type="button" className="secondary-button" onClick={() => void openPasskeySettings()}>
+              Turn on DLOCK for passkeys
+            </button>
+          </div>
+          <p className="hint">In Android's "Passwords, passkeys & accounts", turn DLOCK on.</p>
         </section>
       )}
 

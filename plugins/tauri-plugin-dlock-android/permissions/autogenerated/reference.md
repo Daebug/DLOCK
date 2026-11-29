@@ -140,6 +140,58 @@ Denies the open_autofill_settings command without any pre-configured scope.
 <tr>
 <td>
 
+`dlock-android:allow-open-passkey-settings`
+
+</td>
+<td>
+
+Enables the open_passkey_settings command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`dlock-android:deny-open-passkey-settings`
+
+</td>
+<td>
+
+Denies the open_passkey_settings command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`dlock-android:allow-passkey-status`
+
+</td>
+<td>
+
+Enables the passkey_status command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`dlock-android:deny-passkey-status`
+
+</td>
+<td>
+
+Denies the passkey_status command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `dlock-android:allow-quick-unlock`
 
 </td>

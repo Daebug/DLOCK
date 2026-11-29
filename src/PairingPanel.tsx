@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { formatCode } from "./otpCountdown";
-import { confirmPairing, minutesSeconds, PairingQr, pairingRequest, PairingRequest, qrPath, startPairing, stopPairing } from "./sync";
+import { QrImage } from "./QrImage";
+import { confirmPairing, minutesSeconds, PairingQr, pairingRequest, PairingRequest, startPairing, stopPairing } from "./sync";
 
 /** How often the laptop checks whether a phone has scanned the code. */
 const POLL_MS = 1000;
-/** White border around the QR, in squares (QR readers need it). */
-const QUIET_ZONE = 4;
 
 interface PairingPanelProps {
   /** After "Codes match": the phone's name. */
@@ -96,16 +95,7 @@ export function PairingPanel({ onPaired, onCancel }: PairingPanelProps) {
         </>
       ) : qr && now < expiresAt ? (
         <>
-          <svg
-            className="pairing-qr"
-            viewBox={`${-QUIET_ZONE} ${-QUIET_ZONE} ${qr.qr.size + 2 * QUIET_ZONE} ${qr.qr.size + 2 * QUIET_ZONE}`}
-            shapeRendering="crispEdges"
-            role="img"
-            aria-label="Pairing QR code"
-          >
-            <rect x={-QUIET_ZONE} y={-QUIET_ZONE} width="100%" height="100%" fill="#ffffff" />
-            <path d={qrPath(qr.qr)} fill="#000000" />
-          </svg>
+          <QrImage qr={qr.qr} label="Pairing QR code" />
           <p>
             On the phone, open DLOCK → Settings → Sync → Pair with laptop (or "Get my vault from the laptop" on a new
             phone) and scan this code. It works once, for {minutesSeconds((expiresAt - now) / 1000)} more.

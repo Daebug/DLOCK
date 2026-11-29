@@ -1,16 +1,21 @@
 //! DLOCK core logic, independent of the app shell (Tauri) so it can be tested with `cargo test`.
 
+pub mod audit;
 pub mod autofill;
 pub mod autolock;
+pub mod breach;
 pub mod entries;
+pub mod export;
 pub mod generator;
 pub mod import;
 pub mod join;
 pub mod merge;
 pub mod pairing;
+pub mod passkey;
 pub mod qr;
 pub mod session;
 pub mod settings;
+pub mod share;
 pub mod sync_link;
 pub mod totp;
 pub mod vault;

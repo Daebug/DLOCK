@@ -355,6 +355,30 @@
           "markdownDescription": "Denies the open_autofill_settings command without any pre-configured scope."
         },
         {
+          "description": "Enables the open_passkey_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-passkey-settings",
+          "markdownDescription": "Enables the open_passkey_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_passkey_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-passkey-settings",
+          "markdownDescription": "Denies the open_passkey_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the passkey_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-passkey-status",
+          "markdownDescription": "Enables the passkey_status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the passkey_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-passkey-status",
+          "markdownDescription": "Denies the passkey_status command without any pre-configured scope."
+        },
+        {
           "description": "Enables the quick_unlock command without any pre-configured scope.",
           "type": "string",
           "const": "allow-quick-unlock",

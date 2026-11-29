@@ -4,8 +4,10 @@ import {
   choicesWith,
   daysLabel,
   IDLE_LOCK_MINUTES,
+  keepDaysLabel,
   MASTER_PASSWORD_DAYS,
   minutesLabel,
+  RECENTLY_DELETED_DAYS,
   secondsLabel,
 } from "./settingsValues";
 
@@ -43,5 +45,19 @@ describe("choicesWith", () => {
     expect(IDLE_LOCK_MINUTES).toContain(5);
     expect(BACKGROUND_LOCK_SECONDS).toContain(60);
     expect(MASTER_PASSWORD_DAYS).toContain(7);
+  });
+});
+
+describe("Recently Deleted choices", () => {
+  it("names the days, with 0 as never", () => {
+    expect(keepDaysLabel(30)).toBe("30 days");
+    expect(keepDaysLabel(1)).toBe("1 day");
+    expect(keepDaysLabel(0)).toBe("Never");
+  });
+
+  it("keeps Never last when another value is added", () => {
+    expect(choicesWith(RECENTLY_DELETED_DAYS, 30)).toEqual([7, 14, 30, 60, 90, 0]);
+    expect(choicesWith(RECENTLY_DELETED_DAYS, 0)).toEqual([7, 14, 30, 60, 90, 0]);
+    expect(choicesWith(RECENTLY_DELETED_DAYS, 45)).toEqual([7, 14, 30, 45, 60, 90, 0]);
   });
 });

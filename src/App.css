@@ -165,6 +165,12 @@ body {
   cursor: pointer;
 }
 
+/* The sections don't fit in one row on a phone: rows of three. */
+.segmented.sections {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+
 .segmented button.selected {
   background-color: #007aff;
   color: #ffffff;
@@ -282,6 +288,45 @@ body {
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+.share-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.entry-row.share-choice {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 10px;
+  align-items: center;
+}
+
+.entry-row.share-choice .entry-subtitle {
+  grid-column: 2;
+}
+
+.deleted-row {
+  display: flex;
+  align-items: center;
+}
+
+.deleted-row .entry-row {
+  flex: 1;
+  min-width: 0;
+  cursor: default;
+}
+
+.deleted-actions {
+  display: flex;
+  gap: 14px;
+  flex-shrink: 0;
+  padding-right: 14px;
+}
+
+.link-button.danger-link {
+  color: #ff3b30;
 }
 
 .entry-title,

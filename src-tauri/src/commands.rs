@@ -3,7 +3,8 @@
 
 use std::sync::MutexGuard;
 
-use dlock_core::entries::{self, EntryDetails, EntryInput, EntrySummary, OtpCodeRow};
+use dlock_core::audit::{self, AuditRow};
+use dlock_core::entries::{self, DeletedRow, EntryDetails, EntryInput, EntrySummary, OtpCodeRow};
 use dlock_core::generator::{self, GeneratorOptions};
 use dlock_core::qr;
 use dlock_core::session::Session;
@@ -56,9 +57,16 @@ pub async fn create_vault(app: AppHandle, password: String) -> Result<(), String
     .await
 }
 
+/// Unlocks the vault, then deletes for good what Recently Deleted kept long enough.
 #[tauri::command]
 pub async fn unlock_vault(app: AppHandle, password: String) -> Result<(), String> {
-    run_blocking(app, move |session| session.unlock(SecretString::from(password))).await
+    let shared = app.state::<VaultState>().0;
+    run_blocking(app, move |session| {
+        session.unlock(SecretString::from(password))?;
+        shared.purge_after_unlock(session);
+        Ok(())
+    })
+    .await
 }
 
 /// Locks the vault; the lock hook set up in `lib.rs` then forgets a CSV chosen for import and
@@ -123,10 +131,14 @@ pub async fn list_otp_codes(state: State<'_, VaultState>) -> Result<Vec<OtpCodeR
     Ok(entries::list_otp_codes(session.vault().map_err(|err| err.to_string())?, now))
 }
 
-/// Adds an entry and saves the vault; returns the new entry's id.
+/// Adds an entry (with `wifi`, a Wi-Fi network in the Wi-Fi group) and saves the vault; returns the
+/// new entry's id.
 #[tauri::command]
-pub async fn create_entry(app: AppHandle, entry: EntryInput) -> Result<String, String> {
-    run_blocking(app, move |session| session.edit(|db| entries::create_entry(db, &entry))).await
+pub async fn create_entry(app: AppHandle, entry: EntryInput, wifi: bool) -> Result<String, String> {
+    run_blocking(app, move |session| {
+        session.edit(|db| if wifi { entries::create_wifi_entry(db, &entry) } else { entries::create_entry(db, &entry) })
+    })
+    .await
 }
 
 #[tauri::command]
@@ -138,6 +150,39 @@ pub async fn update_entry(app: AppHandle, id: String, entry: EntryInput) -> Resu
 #[tauri::command]
 pub async fn delete_entry(app: AppHandle, id: String) -> Result<(), String> {
     run_blocking(app, move |session| session.edit(|db| entries::delete_entry(db, &id))).await
+}
+
+/// The entries in Recently Deleted (the Recycle Bin).
+#[tauri::command]
+pub async fn list_deleted(state: State<'_, VaultState>) -> Result<Vec<DeletedRow>, String> {
+    let session = state.session()?;
+    Ok(entries::list_deleted(session.vault().map_err(|err| err.to_string())?))
+}
+
+/// Moves an entry out of Recently Deleted and saves the vault.
+#[tauri::command]
+pub async fn restore_entry(app: AppHandle, id: String) -> Result<(), String> {
+    run_blocking(app, move |session| session.edit(|db| entries::restore_entry(db, &id))).await
+}
+
+/// Deletes an entry in Recently Deleted for good (also on the other devices at the next sync) and
+/// saves the vault.
+#[tauri::command]
+pub async fn purge_entry(app: AppHandle, id: String) -> Result<(), String> {
+    run_blocking(app, move |session| session.edit(|db| entries::purge_entry(db, &id))).await
+}
+
+/// Deletes everything in Recently Deleted for good and saves the vault; returns how many entries.
+#[tauri::command]
+pub async fn empty_recently_deleted(app: AppHandle) -> Result<usize, String> {
+    run_blocking(app, move |session| session.edit(|db| Ok(entries::empty_recently_deleted(db)))).await
+}
+
+/// The Security section's findings (weak, reused, no 2FA) by entry id; never a password. Runs on a
+/// background thread: password-strength estimates take a moment on a large vault.
+#[tauri::command]
+pub async fn security_audit(app: AppHandle) -> Result<Vec<AuditRow>, String> {
+    run_blocking(app, |session| Ok(audit::audit(session.vault()?))).await
 }
 
 /// A new random password or passphrase (OS random source) for the entry form.
@@ -180,20 +225,38 @@ pub async fn copy_field(
     Ok(clipboard::CLEAR_AFTER.as_secs())
 }
 
-/// Reads the 2FA link (or, with `pairing`, the laptop's pairing code) from a QR-code picture or
-/// camera frame (PNG or JPEG) sent as base64 text; `None` when it shows no QR code (the live
-/// scanner then tries the next frame). Doesn't touch the vault.
+/// Which QR code the picture should hold.
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum QrKind {
+    /// A 2FA setup code (`otpauth://`).
+    #[default]
+    Otp,
+    /// The laptop's pairing code.
+    Pairing,
+    /// Another DLOCK's sharing code.
+    Share,
+}
+
+/// Reads the QR code of `kind` from a QR-code picture or camera frame (PNG or JPEG) sent as base64
+/// text; `None` when it shows no QR code (the live scanner then tries the next frame). Doesn't
+/// touch the vault.
 #[tauri::command]
-pub async fn decode_qr_image(picture: String, pairing: Option<bool>) -> Result<Option<String>, String> {
-    let pairing = pairing.unwrap_or(false);
-    tauri::async_runtime::spawn_blocking(move || read_qr(&picture, pairing))
+pub async fn decode_qr_image(picture: String, kind: Option<QrKind>) -> Result<Option<String>, String> {
+    let kind = kind.unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || read_qr(&picture, kind))
         .await
         .map_err(|_| "internal error: the task stopped unexpectedly".to_string())?
 }
 
-fn read_qr(base64_text: &str, pairing: bool) -> Result<Option<String>, String> {
+fn read_qr(base64_text: &str, kind: QrKind) -> Result<Option<String>, String> {
     let bytes = picture_bytes(base64_text)?;
-    match if pairing { qr::decode_pairing_qr(&bytes) } else { qr::decode_qr(&bytes) } {
+    let found = match kind {
+        QrKind::Otp => qr::decode_qr(&bytes),
+        QrKind::Pairing => qr::decode_pairing_qr(&bytes),
+        QrKind::Share => qr::decode_share_qr(&bytes),
+    };
+    match found {
         Ok(link) => Ok(Some(link)),
         Err(qr::QrError::NoQrFound) => Ok(None),
         Err(err) => Err(err.to_string()),
@@ -245,13 +308,13 @@ mod tests {
     fn read_qr_reports_a_picture_without_qr_code_as_none() {
         // An 8×8 white PNG.
         let blank = "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAAAAADhZOFXAAAADklEQVR4nGP4DwUMlDEA98A/wbI0QbsAAAAASUVORK5CYII=";
-        assert_eq!(read_qr(blank, false), Ok(None));
+        assert_eq!(read_qr(blank, QrKind::Otp), Ok(None));
     }
 
     #[test]
     fn read_qr_reports_other_problems_as_errors() {
-        assert_eq!(read_qr("bm90IGEgcGljdHVyZQ==", true), Err(qr::QrError::UnsupportedImage.to_string()));
-        assert!(read_qr("not base64!", false).is_err());
+        assert_eq!(read_qr("bm90IGEgcGljdHVyZQ==", QrKind::Pairing), Err(qr::QrError::UnsupportedImage.to_string()));
+        assert!(read_qr("not base64!", QrKind::Share).is_err());
     }
 
     #[test]

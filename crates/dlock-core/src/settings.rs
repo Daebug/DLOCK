@@ -1,4 +1,4 @@
-//! Per-device settings (auto-lock, fingerprint unlock), kept as JSON next to the vault, outside it:
+//! Per-device settings (auto-lock, fingerprint unlock, Recently Deleted), kept as JSON next to the vault, outside it:
 //! they are needed while the vault is locked and differ between devices. They hold no secrets.
 
 use std::fs;
@@ -13,6 +13,8 @@ pub const IDLE_LOCK_MINUTES: std::ops::RangeInclusive<u32> = 1..=60;
 pub const BACKGROUND_LOCK_SECONDS: std::ops::RangeInclusive<u32> = 0..=300;
 /// Allowed range for [`Settings::master_password_days`].
 pub const MASTER_PASSWORD_DAYS: std::ops::RangeInclusive<u32> = 1..=30;
+/// Allowed range for [`Settings::recently_deleted_days`] (0 = never delete for good).
+pub const RECENTLY_DELETED_DAYS: std::ops::RangeInclusive<u32> = 0..=365;
 
 /// Settings as stored in `settings.json`. A missing field gets its default, unknown fields are
 /// ignored, so files from older or newer DLOCK versions still load.
@@ -31,6 +33,12 @@ pub struct Settings {
     pub quick_unlock: bool,
     /// Fingerprint unlock stops working this many days after the last master-password unlock.
     pub master_password_days: u32,
+    /// Entries in Recently Deleted are deleted for good this many days after they were deleted
+    /// (checked when the vault is unlocked); 0 = never.
+    pub recently_deleted_days: u32,
+    /// The leak check (Have I Been Pwned's Pwned Passwords) may be used. Off by default: it is the
+    /// only feature that goes online.
+    pub breach_check: bool,
 }
 
 impl Default for Settings {
@@ -41,6 +49,8 @@ impl Default for Settings {
             lock_on_screen_off: true,
             quick_unlock: false,
             master_password_days: 7,
+            recently_deleted_days: 30,
+            breach_check: false,
         }
     }
 }
@@ -56,6 +66,9 @@ pub enum SettingsError {
     #[error("the master password interval must be between 1 and 30 days")]
     MasterPasswordDaysOutOfRange,
 
+    #[error("Recently Deleted can keep entries for at most 365 days")]
+    RecentlyDeletedDaysOutOfRange,
+
     #[error("could not save the settings: {0}")]
     Io(#[from] io::Error),
 }
@@ -70,6 +83,9 @@ impl Settings {
         }
         if !MASTER_PASSWORD_DAYS.contains(&self.master_password_days) {
             return Err(SettingsError::MasterPasswordDaysOutOfRange);
+        }
+        if !RECENTLY_DELETED_DAYS.contains(&self.recently_deleted_days) {
+            return Err(SettingsError::RecentlyDeletedDaysOutOfRange);
         }
         Ok(())
     }

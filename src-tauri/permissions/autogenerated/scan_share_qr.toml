@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-scan-share-qr"
+description = "Enables the scan_share_qr command without any pre-configured scope."
+commands.allow = ["scan_share_qr"]
+
+[[permission]]
+identifier = "deny-scan-share-qr"
+description = "Denies the scan_share_qr command without any pre-configured scope."
+commands.deny = ["scan_share_qr"]

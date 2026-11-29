@@ -8,7 +8,6 @@ import android.text.TextWatcher
 import android.view.View
 import android.view.ViewGroup
 import android.view.autofill.AutofillManager
-import android.view.inputmethod.EditorInfo
 import android.widget.BaseAdapter
 import android.widget.Button
 import android.widget.CheckBox
@@ -17,8 +16,6 @@ import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONException
-import java.nio.CharBuffer
-import java.util.concurrent.Executors
 
 /**
  * The small screen autofill opens (over the app being filled). Depending on [EXTRA_MODE]:
@@ -33,7 +30,6 @@ class AutofillActivity : Activity() {
   private lateinit var target: AutofillTarget
   private lateinit var mode: String
   private var entryId: String? = null
-  private val fingerprint by lazy { QuickUnlock(applicationContext) }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -81,86 +77,7 @@ class AutofillActivity : Activity() {
   // --- Unlock ---
 
   private fun showUnlock() {
-    setContentView(R.layout.dlock_autofill_unlock)
-    findViewById<TextView>(R.id.dlock_unlock_place).text = "to fill ${AutofillResponses.place(target)}"
-    val password = findViewById<EditText>(R.id.dlock_password)
-    password.setOnEditorActionListener { _, actionId, _ ->
-      (actionId == EditorInfo.IME_ACTION_DONE).also { if (it) unlockWithPassword() }
-    }
-    findViewById<Button>(R.id.dlock_unlock).setOnClickListener { unlockWithPassword() }
-    findViewById<Button>(R.id.dlock_fingerprint).setOnClickListener { unlockWithFingerprint() }
-    findViewById<Button>(R.id.dlock_cancel).setOnClickListener { cancel() }
-    if (showFingerprintButton()) unlockWithFingerprint() else password.requestFocus()
-  }
-
-  private fun showFingerprintButton(): Boolean {
-    val ready = fingerprint.state() == QuickUnlockState.READY
-    findViewById<Button>(R.id.dlock_fingerprint).visibility = if (ready) View.VISIBLE else View.GONE
-    return ready
-  }
-
-  private fun unlockWithPassword() {
-    val field = findViewById<EditText>(R.id.dlock_password)
-    val password = utf8(field.text)
-    field.text.clear()
-    if (password.isEmpty()) return
-    setBusy(true)
-    worker.execute {
-      val problem = try {
-        NativeVault.unlock(password)
-        null
-      } catch (e: SecurityException) {
-        "Wrong master password."
-      } catch (e: IllegalStateException) {
-        e.message ?: "Unlock failed."
-      }
-      runOnUiThread {
-        if (isFinishing) return@runOnUiThread
-        setBusy(false)
-        if (problem != null) return@runOnUiThread showError(problem)
-        // Restarts fingerprint unlock's N days (or re-arms it after a reboot); then continue.
-        fingerprint.afterMasterUnlock(this) { outcome ->
-          runOnUiThread {
-            if (outcome is QuickUnlock.Outcome.Failed) Toast.makeText(this, outcome.message, Toast.LENGTH_LONG).show()
-            if (!isFinishing) proceed()
-          }
-        }
-      }
-    }
-  }
-
-  private fun unlockWithFingerprint() {
-    setBusy(true)
-    fingerprint.unlock(this) { outcome ->
-      runOnUiThread {
-        if (isFinishing) return@runOnUiThread
-        setBusy(false)
-        when (outcome) {
-          QuickUnlock.Outcome.Done -> proceed()
-          QuickUnlock.Outcome.Cancelled -> findViewById<EditText>(R.id.dlock_password).requestFocus()
-          is QuickUnlock.Outcome.Failed -> {
-            showError(outcome.message)
-            showFingerprintButton()
-          }
-        }
-      }
-    }
-  }
-
-  private fun setBusy(busy: Boolean) {
-    findViewById<Button>(R.id.dlock_unlock)?.let {
-      it.isEnabled = !busy
-      it.text = if (busy) "Unlocking…" else "Unlock"
-    }
-    findViewById<Button>(R.id.dlock_fingerprint)?.isEnabled = !busy
-    if (busy) findViewById<TextView>(R.id.dlock_error)?.visibility = View.GONE
-  }
-
-  private fun showError(message: String) {
-    findViewById<TextView>(R.id.dlock_error).apply {
-      text = message
-      visibility = View.VISIBLE
-    }
+    UnlockCard(this, onUnlocked = ::proceed, onCancel = ::cancel).show("to fill ${AutofillResponses.place(target)}")
   }
 
   // --- Choose from DLOCK ---
@@ -196,7 +113,7 @@ class AutofillActivity : Activity() {
   private fun pick(choice: AutofillChoice, rememberApp: Boolean) {
     if (!rememberApp) return proceedWith(choice.id)
     findViewById<ListView>(R.id.dlock_list).isEnabled = false
-    worker.execute {
+    UnlockCard.worker.execute {
       // Saving the vault takes about a second (it is encrypted again).
       val problem = try {
         NativeVault.rememberApp(choice.id, target.packageName)
@@ -261,17 +178,5 @@ class AutofillActivity : Activity() {
     const val MODE_UNLOCK = "unlock"
     const val MODE_FILL = "fill"
     const val MODE_CHOOSE = "choose"
-
-    /** Unlocking (Argon2) and saving take about a second: never on the main thread. */
-    private val worker = Executors.newSingleThreadExecutor()
-
-    /** The typed text as UTF-8 bytes; the temporary buffer is overwritten. */
-    private fun utf8(text: CharSequence): ByteArray {
-      val buffer = Charsets.UTF_8.newEncoder().encode(CharBuffer.wrap(text))
-      val bytes = ByteArray(buffer.remaining())
-      buffer.get(bytes)
-      if (buffer.hasArray()) buffer.array().fill(0)
-      return bytes
-    }
   }
 }
