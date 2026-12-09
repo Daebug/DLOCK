@@ -10,21 +10,24 @@ export function BrowserApproval() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const check = () => pendingBrowserApproval().then(setRequest, (err) => setError(String(err)));
+
   useEffect(() => {
-    const check = () => pendingBrowserApproval().then(setRequest, (err) => setError(String(err)));
     void check();
     const unlisten = onBrowserApproval(() => void check());
     return () => void unlisten.then((stop) => stop());
   }, []);
 
-  async function answer(allow: boolean) {
+  async function answer(allow: boolean, code: string) {
     setBusy(true);
     setError(null);
     try {
-      await answerBrowserApproval(allow);
+      await answerBrowserApproval(allow, code);
       setRequest(null);
     } catch (err) {
       setError(String(err));
+      // Another browser may have asked meanwhile: show its code instead.
+      void check();
     } finally {
       setBusy(false);
     }
@@ -40,10 +43,10 @@ export function BrowserApproval() {
         Allow it only if DLOCK's popup in that browser shows the code <strong>{request.code}</strong>.
       </p>
       <div className="value-actions">
-        <button type="button" className="primary-button" onClick={() => void answer(true)} disabled={busy}>
+        <button type="button" className="primary-button" onClick={() => void answer(true, request.code)} disabled={busy}>
           Allow
         </button>
-        <button type="button" className="secondary-button" onClick={() => void answer(false)} disabled={busy}>
+        <button type="button" className="secondary-button" onClick={() => void answer(false, request.code)} disabled={busy}>
           Deny
         </button>
       </div>

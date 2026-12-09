@@ -27,7 +27,7 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use secrecy::zeroize::Zeroizing;
 use serde::{Deserialize, Serialize};
@@ -74,6 +74,10 @@ pub const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long a read or write may wait before the connection is given up.
 pub const IO_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long the mode byte and the whole handshake may take together. The waiting side answers one
+/// connection at a time, so a device that isn't paired (or has no QR code) can hold it only this
+/// long, however slowly it sends.
+const HANDSHAKE_LIMIT: Duration = Duration::from_secs(15);
 
 /// A device's public key (X25519).
 pub type PublicKey = [u8; 32];
@@ -192,7 +196,7 @@ impl Link {
     pub fn connect(address: SocketAddr, me: &DeviceKey, laptop: &PublicKey) -> Result<Link, LinkError> {
         let stream = open(address, MODE_SYNC)?;
         let builder = builder(SYNC_PATTERN, me)?.remote_public_key(laptop)?;
-        let (link, _, _) = handshake(stream, builder.build_initiator()?, |_| true)?;
+        let (link, _, _) = handshake(stream, builder.build_initiator()?, |_| true, handshake_deadline())?;
         Ok(link)
     }
 
@@ -200,20 +204,20 @@ impl Link {
     pub fn share_connect(address: SocketAddr, secret: &PairingSecret) -> Result<Link, LinkError> {
         let stream = open(address, MODE_SHARE)?;
         let state = share_builder(secret)?.build_initiator()?;
-        let (link, _, _) = handshake(stream, state, |_| true)?;
+        let (link, _, _) = handshake(stream, state, |_| true, handshake_deadline())?;
         Ok(link)
     }
 
     /// Sharing, the side showing the QR: finishes the handshake on a connection it accepted. A
     /// connection without the QR's code fails here.
     pub fn share_accept(mut stream: TcpStream, secret: &PairingSecret) -> Result<Link, LinkError> {
-        stream.set_read_timeout(Some(IO_TIMEOUT))?;
+        let deadline = handshake_deadline();
         let mut mode = [0];
-        stream.read_exact(&mut mode)?;
+        read_exact_by(&mut stream, &mut mode, deadline)?;
         if mode[0] != MODE_SHARE {
             return Err(LinkError::BadMessage);
         }
-        let (link, _, _) = handshake(stream, share_builder(secret)?.build_responder()?, |_| true)?;
+        let (link, _, _) = handshake(stream, share_builder(secret)?.build_responder()?, |_| true, deadline)?;
         Ok(link)
     }
 
@@ -227,7 +231,7 @@ impl Link {
     ) -> Result<(Link, String), LinkError> {
         let stream = open(address, MODE_PAIR)?;
         let builder = builder(PAIR_PATTERN, me)?.remote_public_key(laptop)?.psk(1, secret)?;
-        let (link, _, code) = handshake(stream, builder.build_initiator()?, |_| true)?;
+        let (link, _, code) = handshake(stream, builder.build_initiator()?, |_| true, handshake_deadline())?;
         Ok((link, code))
     }
 
@@ -239,19 +243,19 @@ impl Link {
         pairing: Option<&PairingSecret>,
         is_paired: impl Fn(&PublicKey) -> bool,
     ) -> Result<Accepted, LinkError> {
-        stream.set_read_timeout(Some(IO_TIMEOUT))?;
+        let deadline = handshake_deadline();
         let mut mode = [0];
-        stream.read_exact(&mut mode)?;
+        read_exact_by(&mut stream, &mut mode, deadline)?;
         match mode[0] {
             MODE_SYNC => {
                 let state = builder(SYNC_PATTERN, me)?.build_responder()?;
-                let (link, peer, _) = handshake(stream, state, is_paired)?;
+                let (link, peer, _) = handshake(stream, state, is_paired, deadline)?;
                 Ok(Accepted::Sync { link, peer: peer.ok_or(LinkError::BadMessage)? })
             }
             MODE_PAIR => {
                 let secret = pairing.ok_or(LinkError::NotPairing)?;
                 let state = builder(PAIR_PATTERN, me)?.psk(1, secret)?.build_responder()?;
-                let (link, peer, code) = handshake(stream, state, |_| true)?;
+                let (link, peer, code) = handshake(stream, state, |_| true, deadline)?;
                 Ok(Accepted::Pair { link, peer: peer.ok_or(LinkError::BadMessage)?, code })
             }
             _ => Err(LinkError::BadMessage),
@@ -327,14 +331,15 @@ fn share_builder(secret: &PairingSecret) -> Result<Builder<'_>, LinkError> {
 }
 
 /// Runs the handshake to the end. `accept_peer` is asked about the other side's key as soon as it
-/// is known; refusing hangs up before anything else is sent. Returns the link, the other side's key
-/// (none when sharing: neither side has one) and the 6-digit code.
+/// is known; refusing hangs up before anything else is sent. The handshake fails at `deadline`.
+/// Returns the link, the other side's key (none when sharing: neither side has one) and the 6-digit
+/// code.
 fn handshake(
     mut stream: TcpStream,
     mut state: HandshakeState,
     accept_peer: impl Fn(&PublicKey) -> bool,
+    deadline: Instant,
 ) -> Result<(Link, Option<PublicKey>, String), LinkError> {
-    stream.set_read_timeout(Some(IO_TIMEOUT))?;
     stream.set_write_timeout(Some(IO_TIMEOUT))?;
     stream.set_nodelay(true)?;
     let mut message = vec![0; MAX_NOISE_MESSAGE];
@@ -343,7 +348,10 @@ fn handshake(
             let len = state.write_message(&[], &mut message)?;
             write_frame(&mut stream, &message[..len])?;
         } else {
-            let frame = read_frame(&mut stream)?;
+            let mut len = [0; 2];
+            read_exact_by(&mut stream, &mut len, deadline)?;
+            let mut frame = vec![0; u16::from_be_bytes(len) as usize];
+            read_exact_by(&mut stream, &mut frame, deadline)?;
             state.read_message(&frame, &mut message)?;
             if let Some(peer) = remote_key(&state)
                 && !accept_peer(&peer)
@@ -354,7 +362,31 @@ fn handshake(
     }
     let peer = remote_key(&state);
     let code = short_code(state.get_handshake_hash());
+    stream.set_read_timeout(Some(IO_TIMEOUT))?;
     Ok((Link { stream, noise: state.into_transport_mode()? }, peer, code))
+}
+
+fn handshake_deadline() -> Instant {
+    Instant::now() + HANDSHAKE_LIMIT
+}
+
+/// Like `read_exact`, but fails at `deadline` however slowly the bytes arrive (a read timeout
+/// alone starts again with every byte).
+fn read_exact_by(stream: &mut TcpStream, mut buf: &mut [u8], deadline: Instant) -> Result<(), LinkError> {
+    while !buf.is_empty() {
+        let left = deadline
+            .checked_duration_since(Instant::now())
+            .filter(|left| !left.is_zero())
+            .ok_or_else(|| io::Error::from(io::ErrorKind::TimedOut))?;
+        stream.set_read_timeout(Some(left))?;
+        match stream.read(buf) {
+            Ok(0) => return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into()),
+            Ok(read) => buf = &mut std::mem::take(&mut buf)[read..],
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
+            Err(err) => return Err(err.into()),
+        }
+    }
+    Ok(())
 }
 
 fn remote_key(state: &HandshakeState) -> Option<PublicKey> {
@@ -390,4 +422,45 @@ fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), LinkError> {
     fs::write(&temp, bytes)?;
     fs::rename(&temp, path)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+    use std::thread;
+
+    /// A connected pair: the accepted side, and a thread sending `bytes` one at a time every `gap`.
+    fn trickle(bytes: usize, gap: Duration) -> TcpStream {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let address = listener.local_addr().expect("address");
+        thread::spawn(move || {
+            let mut sender = TcpStream::connect(address).expect("connect");
+            for _ in 0..bytes {
+                if sender.write_all(&[1]).is_err() {
+                    return;
+                }
+                thread::sleep(gap);
+            }
+        });
+        listener.accept().expect("accept").0
+    }
+
+    #[test]
+    fn a_slow_sender_is_cut_off_at_the_deadline() {
+        let mut stream = trickle(50, Duration::from_millis(50));
+        let started = Instant::now();
+        let mut buf = [0; 50];
+        let result = read_exact_by(&mut stream, &mut buf, started + Duration::from_millis(400));
+        assert!(matches!(result, Err(LinkError::Io(err)) if err.kind() == io::ErrorKind::TimedOut || err.kind() == io::ErrorKind::WouldBlock));
+        assert!(started.elapsed() < Duration::from_millis(1500), "gave up near the deadline, not per byte");
+    }
+
+    #[test]
+    fn a_normal_sender_is_read_in_full() {
+        let mut stream = trickle(5, Duration::from_millis(10));
+        let mut buf = [0; 5];
+        read_exact_by(&mut stream, &mut buf, Instant::now() + Duration::from_secs(5)).expect("read");
+        assert_eq!(buf, [1; 5]);
+    }
 }

@@ -11,7 +11,7 @@ use std::sync::{Mutex, MutexGuard, Once, OnceLock};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use dlock_core::{ExposeSecret, SecretString};
+use dlock_core::{ExposeSecret, SecretString, Zeroizing};
 use dlock_core::autofill::{self, FieldInfo, MatchRequest};
 use dlock_core::autolock::AutoLock;
 use dlock_core::entries;
@@ -156,12 +156,12 @@ impl SharedSession {
         let _ = entries::purge_expired(session, settings.recently_deleted_days, now_ms);
     }
 
-    /// A copy of the master password as UTF-8 bytes, for encrypting it with the Android Keystore
-    /// (fingerprint unlock). Only while unlocked.
-    pub fn password_for_wrap(&self) -> Result<Vec<u8>, String> {
+    /// A copy of the master password as UTF-8 bytes (wiped when dropped), for encrypting it with
+    /// the Android Keystore or Windows Hello. Only while unlocked.
+    pub fn password_for_wrap(&self) -> Result<Zeroizing<Vec<u8>>, String> {
         let session = self.session()?;
         let password = session.master_password().map_err(|err| err.to_string())?;
-        Ok(password.expose_secret().as_bytes().to_vec())
+        Ok(Zeroizing::new(password.expose_secret().as_bytes().to_vec()))
     }
 
     /// Autofill: the entries for the app/website in `request_json` (a `MatchRequest`), as JSON.
@@ -177,14 +177,15 @@ impl SharedSession {
         to_json(&autofill::chooser_list(session.vault().map_err(|err| err.to_string())?))
     }
 
-    /// Autofill: the values to fill for the picked entry, as JSON. Counts as activity.
-    pub fn autofill_values(&self, id: &str) -> Result<String, String> {
+    /// Autofill: the values to fill for the picked entry, as JSON (wiped when dropped). Counts as
+    /// activity.
+    pub fn autofill_values(&self, id: &str) -> Result<Zeroizing<String>, String> {
         let now = totp::unix_now().map_err(|err| err.to_string())?;
         let json = {
             let session = self.session()?;
             let values = autofill::fill_values(session.vault().map_err(|err| err.to_string())?, id, now)
                 .map_err(|err| err.to_string())?;
-            to_json(&values)?
+            Zeroizing::new(to_json(&values)?)
         };
         self.note_activity()?;
         Ok(json)
@@ -589,7 +590,7 @@ mod tests {
     #[test]
     fn password_for_wrap_works_only_while_unlocked() {
         let shared = unlocked("wrap");
-        assert_eq!(shared.password_for_wrap().unwrap(), PASSWORD.as_bytes());
+        assert_eq!(shared.password_for_wrap().unwrap().as_slice(), PASSWORD.as_bytes());
         shared.lock().unwrap();
         assert!(shared.password_for_wrap().is_err());
     }

@@ -1,6 +1,7 @@
 package io.github.daebug.dlock.android
 
 import android.app.assist.AssistStructure
+import android.content.Context
 import android.view.View
 import android.view.autofill.AutofillId
 import org.json.JSONArray
@@ -9,7 +10,7 @@ import org.json.JSONObject
 /** The text fields of the screen asking for autofill, described for Rust's field finder. */
 internal class ParsedForm(
   val packageName: String,
-  /** The web page's domain, as reported by the app (only trusted from browsers, in Rust). */
+  /** The web page's domain; only kept from a verified browser ([Browsers]), otherwise null. */
   val webDomain: String?,
   /** One id per described field, in the same order as [fieldsJson]. */
   val ids: List<AutofillId>,
@@ -18,7 +19,7 @@ internal class ParsedForm(
 
 /** Reads Android's description of the screen (`AssistStructure`). Never reads typed values. */
 internal object AssistParser {
-  fun parse(structure: AssistStructure): ParsedForm {
+  fun parse(context: Context, structure: AssistStructure): ParsedForm {
     val ids = ArrayList<AutofillId>()
     val fields = JSONArray()
     var webDomain: String? = null
@@ -34,7 +35,8 @@ internal object AssistParser {
     }
 
     for (index in 0 until structure.windowNodeCount) visit(structure.getWindowNodeAt(index).rootViewNode)
-    return ParsedForm(structure.activityComponent.packageName, webDomain, ids, fields.toString())
+    val packageName = structure.activityComponent.packageName
+    return ParsedForm(packageName, Browsers.verifiedWebDomain(context, packageName, webDomain), ids, fields.toString())
   }
 
   /** The field's labels and types (the `FieldInfo` Rust reads), no values. */

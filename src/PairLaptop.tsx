@@ -4,14 +4,14 @@ import { QrScanner } from "./QrScanner";
 import { confirmPairing, pairWithLaptop, PairingRequest } from "./sync";
 
 interface PairLaptopProps {
-  /** After "Codes match": the laptop's name. */
+  /** After "Done": the laptop's name. */
   onPaired: (name: string) => void;
   onCancel: () => void;
 }
 
 /**
- * Phone (Android): scans the laptop's pairing QR, then shows the 6-digit code to compare with the
- * laptop's screen.
+ * Phone (Android): scans the laptop's pairing QR, then shows the 6-digit code to type on the
+ * laptop (the laptop pairs only with it).
  */
 export function PairLaptop({ onPaired, onCancel }: PairLaptopProps) {
   const [name, setName] = useState("");
@@ -53,13 +53,12 @@ export function PairLaptop({ onPaired, onCancel }: PairLaptopProps) {
       {request ? (
         <>
           <p>
-            Pair with <strong>{request.name}</strong> only if the laptop shows{" "}
-            <strong className="otp-code">{formatCode(request.code)}</strong>.
+            On <strong>{request.name}</strong>, type this code: <strong className="otp-code">{formatCode(request.code)}</strong>
           </p>
-          <p className="hint">Tap Codes match on the laptop too.</p>
+          <p className="hint">Then tap Done here. Cancel if that isn't your laptop's name.</p>
           <div className="form-buttons">
             <button type="button" className="primary-button" onClick={() => void answer(true)} disabled={busy}>
-              Codes match
+              Done
             </button>
             <button type="button" className="secondary-button" onClick={() => void answer(false)} disabled={busy}>
               Cancel

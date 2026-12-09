@@ -1,6 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { formatCode, isExpired, nextChange, secondsLeft } from "./otpCountdown";
+import { formatCode, isExpired, nextChange, ringFraction, secondsLeft } from "./otpCountdown";
 import type { OtpCodeRow } from "./vault";
+
+describe("ringFraction", () => {
+  it("is the share of the period left", () => {
+    expect(ringFraction(30, 30, 0)).toBe(1);
+    expect(ringFraction(30, 30, 15_000)).toBe(0.5);
+    expect(ringFraction(60, 60, 45_000)).toBe(0.25);
+  });
+
+  it("stays between 0 and 1", () => {
+    expect(ringFraction(30, 30, 31_000)).toBe(0);
+    // The clock ran slightly behind the code's start.
+    expect(ringFraction(30, 30, -2_000)).toBe(1);
+  });
+
+  it("is 0 for a period that isn't positive", () => {
+    expect(ringFraction(30, 0, 0)).toBe(0);
+  });
+});
 
 describe("secondsLeft", () => {
   it("counts whole seconds up to the change", () => {

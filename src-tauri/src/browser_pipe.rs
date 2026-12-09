@@ -132,8 +132,12 @@ unsafe impl Sync for CurrentUserOnly {}
 
 impl CurrentUserOnly {
     fn new() -> io::Result<Self> {
-        // "D:P" = protected access list; "A;;GA;;;<SID>" = full access for that user only.
-        let sddl = HSTRING::from(format!("D:P(A;;GA;;;{})", current_user_sid()?));
+        // "O:<SID>" = owned by that user (the native host checks it, so another account's pipe with
+        // the same name is refused; without it an elevated DLOCK's pipe would be owned by the
+        // Administrators group); "D:P" = protected access list; "A;;GA;;;<SID>" = full access for
+        // that user only.
+        let sid = current_user_sid()?;
+        let sddl = HSTRING::from(format!("O:{sid}D:P(A;;GA;;;{sid})"));
         let mut descriptor = PSECURITY_DESCRIPTOR::default();
         // SAFETY: `sddl` is a valid wide string; Windows allocates `descriptor`, freed in `drop`.
         unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(&sddl, SDDL_REVISION_1, &mut descriptor, None) }?;

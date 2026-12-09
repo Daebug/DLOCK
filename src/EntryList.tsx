@@ -2,37 +2,39 @@ import { useEffect, useMemo, useState } from "react";
 import { CodeList } from "./CodeList";
 import {
   displayTitle,
+  entryInitial,
   entrySubtitle,
   filterSection,
   searchEntries,
   Section,
   SECTION_EMPTY,
-  SECTION_LABELS,
   SORT_LABELS,
   SortOrder,
   sortEntries,
 } from "./entries";
+import { Icon } from "./Icon";
 import { RecentlyDeleted } from "./RecentlyDeleted";
 import { SecurityList } from "./SecurityList";
 import { EntrySummary, listEntries } from "./vault";
 
 interface EntryListProps {
   section: Section;
-  onSectionChange: (section: Section) => void;
   query: string;
   onQueryChange: (query: string) => void;
   sortOrder: SortOrder;
   onSortOrderChange: (order: SortOrder) => void;
+  /** The entry open beside the list (wide screens), highlighted. */
+  selectedId: string | null;
   onSelect: (id: string) => void;
 }
 
 export function EntryList({
   section,
-  onSectionChange,
   query,
   onQueryChange,
   sortOrder,
   onSortOrderChange,
+  selectedId,
   onSelect,
 }: EntryListProps) {
   const [entries, setEntries] = useState<EntrySummary[] | null>(null);
@@ -66,21 +68,8 @@ export function EntryList({
   }
 
   return (
-    <>
-      <div className="segmented sections" role="group" aria-label="Section">
-        {(Object.keys(SECTION_LABELS) as Section[]).map((key) => (
-          <button
-            key={key}
-            type="button"
-            className={section === key ? "selected" : undefined}
-            aria-pressed={section === key}
-            onClick={() => onSectionChange(key)}
-          >
-            {SECTION_LABELS[key]}
-          </button>
-        ))}
-      </div>
-
+    // Keyed by section: a section change replays the screen's entrance (App.css), no reload.
+    <div className="section-body" key={section}>
       {section === "deleted" ? (
         <RecentlyDeleted onRestored={() => setReloads((count) => count + 1)} />
       ) : section === "security" ? (
@@ -88,16 +77,19 @@ export function EntryList({
       ) : (
         <>
           <div className="list-controls">
-            <input
-              type="search"
-              className="search-input"
-              placeholder="Search"
-              aria-label="Search entries"
-              value={query}
-              onChange={(event) => onQueryChange(event.target.value)}
-              autoComplete="off"
-              spellCheck={false}
-            />
+            <label className="search-field">
+              <Icon name="search" />
+              <input
+                type="search"
+                className="search-input"
+                placeholder="Search"
+                aria-label="Search entries"
+                value={query}
+                onChange={(event) => onQueryChange(event.target.value)}
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </label>
             <label className="sort-select">
               Sort by
               <select value={sortOrder} onChange={(event) => onSortOrderChange(event.target.value as SortOrder)}>
@@ -115,14 +107,22 @@ export function EntryList({
           ) : shown.length === 0 ? (
             <p className="empty">No matches.</p>
           ) : section === "codes" ? (
-            <CodeList entries={shown} sortOrder={sortOrder} onSelect={onSelect} />
+            <CodeList entries={shown} sortOrder={sortOrder} selectedId={selectedId} onSelect={onSelect} />
           ) : (
             <ul className="entry-list">
               {shown.map((entry) => {
                 const subtitle = entrySubtitle(entry, sortOrder);
                 return (
                   <li key={entry.id}>
-                    <button type="button" className="entry-row" onClick={() => onSelect(entry.id)}>
+                    <button
+                      type="button"
+                      className={entry.id === selectedId ? "entry-row selected" : "entry-row"}
+                      aria-current={entry.id === selectedId ? "true" : undefined}
+                      onClick={() => onSelect(entry.id)}
+                    >
+                      <span className="avatar" aria-hidden="true">
+                        {entryInitial(entry)}
+                      </span>
                       <span className="entry-title">{displayTitle(entry)}</span>
                       {subtitle && <span className="entry-subtitle">{subtitle}</span>}
                     </button>
@@ -133,6 +133,6 @@ export function EntryList({
           )}
         </>
       )}
-    </>
+    </div>
   );
 }

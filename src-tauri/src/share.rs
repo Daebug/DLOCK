@@ -202,6 +202,9 @@ impl ShareState {
         if !vault::looks_like_kdbx(&bytes) {
             return Err("What arrived isn't a shared DLOCK file.".to_string());
         }
+        if bytes.len() > share::MAX_SHARE_BYTES {
+            return Err(TOO_LARGE.to_string());
+        }
         let mut inner = self.locked()?;
         inner.received = Some(bytes);
         inner.opened = None;
@@ -212,17 +215,31 @@ impl ShareState {
         Ok(self.locked()?.status.clone())
     }
 
-    /// Opens the received share with its password and previews it against `vault`.
-    fn open_received(&self, vault: &Database, password: &str) -> Result<JoinPreview, String> {
-        let mut inner = self.locked()?;
-        let bytes = inner.received.as_ref().ok_or(NOTHING_RECEIVED)?;
-        let share = share::open_share(bytes, password).map_err(|err| match err {
+    /// Opens the received share with its password. Holds no lock meanwhile (opening takes the
+    /// share's key-derivation time), so locking DLOCK never waits for it. Returns the offer number
+    /// it was opened under, for [`Self::keep_opened`].
+    fn open_received(&self, password: &str) -> Result<(u64, Database), String> {
+        let (offer, bytes) = {
+            let inner = self.locked()?;
+            (self.offer.load(Ordering::SeqCst), inner.received.clone().ok_or(NOTHING_RECEIVED)?)
+        };
+        let share = share::open_share(&bytes, password).map_err(|err| match err {
             dlock_core::vault::VaultError::WrongPassword | dlock_core::vault::VaultError::EmptyPassword => {
                 "Wrong share password. Ask the person who shared it.".to_string()
             }
             other => other.to_string(),
         })?;
+        Ok((offer, share))
+    }
+
+    /// Previews the opened share against `vault` and keeps it for "Add", unless sharing was
+    /// cleared (Cancel, lock) while it was opening.
+    fn keep_opened(&self, offer: u64, vault: &Database, share: Database) -> Result<JoinPreview, String> {
         let preview = join::preview(vault, &share).map_err(|err| err.to_string())?;
+        let mut inner = self.locked()?;
+        if !self.is_current(offer) || inner.received.is_none() {
+            return Err(NOTHING_RECEIVED.to_string());
+        }
         inner.opened = Some(share);
         Ok(preview)
     }
@@ -237,6 +254,7 @@ enum Exchange {
 
 const NOTHING_TO_SEND: &str = "Choose the entries and the share password first.";
 const NOTHING_RECEIVED: &str = "Nothing has been received yet.";
+const TOO_LARGE: &str = "This file is too large to be shared entries.";
 const CONNECTION_FAILED: &str = "The connection broke off. Try again.";
 const OTHER_VERSION: &str = "The other device sent something DLOCK doesn't understand; update DLOCK on both devices.";
 
@@ -332,10 +350,12 @@ pub async fn scan_share_qr(app: AppHandle, qr: String, doing: Direction) -> Resu
 #[tauri::command]
 pub async fn preview_share(app: AppHandle, password: String) -> Result<JoinPreview, String> {
     blocking(move || {
+        let share_state = app.state::<ShareState>();
+        let (offer, share) = share_state.open_received(&password)?;
         let vault_state = app.state::<VaultState>();
         let session = vault_state.session()?;
         let vault = session.vault().map_err(|err| err.to_string())?;
-        app.state::<ShareState>().open_received(vault, &password)
+        share_state.keep_opened(offer, vault, share)
     })
     .await
 }
@@ -416,8 +436,8 @@ pub async fn open_share_file(app: AppHandle) -> Result<bool, String> {
         };
         let path = chosen.into_path().map_err(|_| "DLOCK can only open a file from a folder".to_string())?;
         let size = std::fs::metadata(&path).map_err(|err| err.to_string())?.len();
-        if size > dlock_core::sync_link::MAX_MESSAGE_BYTES as u64 {
-            return Err("This file is too large to be shared entries.".to_string());
+        if size > share::MAX_SHARE_BYTES as u64 {
+            return Err(TOO_LARGE.to_string());
         }
         let bytes = std::fs::read(&path).map_err(|err| format!("The file couldn't be read: {err}"))?;
         let state = app.state::<ShareState>();
@@ -500,12 +520,25 @@ mod tests {
 
         let mine = vault::new_database(&fast_kdf());
         assert_eq!(
-            receiver.open_received(&mine, "Wrong-pass"),
-            Err("Wrong share password. Ask the person who shared it.".to_string())
+            receiver.open_received("Wrong-pass").err(),
+            Some("Wrong share password. Ask the person who shared it.".to_string())
         );
-        let preview = receiver.open_received(&mine, SHARE_PASSWORD).expect("preview");
+        let (offer, share) = receiver.open_received(SHARE_PASSWORD).expect("open");
+        let preview = receiver.keep_opened(offer, &mine, share).expect("preview");
         assert_eq!(preview.rows.len(), 1);
         assert_eq!((preview.rows[0].title.as_str(), preview.rows[0].status), ("Streaming", JoinStatus::New));
+        assert!(receiver.locked().unwrap().opened.is_some());
+    }
+
+    #[test]
+    fn a_share_opened_while_sharing_was_cleared_is_not_kept() {
+        let receiver = ShareState::default();
+        receiver.keep_received(kind::SHARE, share_bytes()).expect("received");
+        let (offer, share) = receiver.open_received(SHARE_PASSWORD).expect("open");
+        receiver.clear(); // DLOCK locked while the share was opening
+        let mine = vault::new_database(&fast_kdf());
+        assert_eq!(receiver.keep_opened(offer, &mine, share).err(), Some(NOTHING_RECEIVED.to_string()));
+        assert!(receiver.locked().unwrap().opened.is_none());
     }
 
     #[test]
@@ -556,5 +589,8 @@ mod tests {
         assert!(state.keep_received(kind::SHARE, b"not a vault".to_vec()).is_err());
         assert!(state.keep_received(kind::VAULT, share_bytes()).is_err());
         assert!(state.keep_received(kind::SHARE, share_bytes()).is_ok());
+        let mut large = share_bytes();
+        large.resize(share::MAX_SHARE_BYTES + 1, 0);
+        assert_eq!(state.keep_received(kind::SHARE, large), Err(TOO_LARGE.to_string()));
     }
 }

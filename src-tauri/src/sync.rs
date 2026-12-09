@@ -10,7 +10,7 @@
 //! laptop's vault and master password from then on.
 //!
 //! The laptop listens on [`PORT`] only while its vault is unlocked, while it shows a pairing QR or
-//! waits for "Codes match", and, without a vault, once it has a paired phone (to receive the vault
+//! waits to be confirmed, and, without a vault, once it has a paired phone (to receive the vault
 //! after losing the old laptop). Only the encrypted vault file and device names travel.
 //!
 //! Files in the app data folder: `sync-key.bin` (this device's key pair) and `sync-devices.json`
@@ -50,7 +50,7 @@ pub struct SyncState {
     key: Mutex<Option<Arc<DeviceKey>>>,
     /// Laptop: the one-time code of the QR being shown.
     offer: Mutex<Option<Offer>>,
-    /// Either side: a pairing waiting for "Codes match" on this device.
+    /// Either side: a pairing waiting to be confirmed on this device.
     pending: Mutex<Option<Pending>>,
     /// Laptop: why it can't listen, shown in Settings → Devices.
     problem: Mutex<Option<String>>,
@@ -108,7 +108,7 @@ struct Pending {
     address: Option<String>,
 }
 
-/// A pairing waiting for "Codes match": the other device's name and the 6-digit code.
+/// A pairing waiting to be confirmed: the other device's name and the 6-digit code.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PairingRequest {
@@ -212,7 +212,7 @@ impl SyncState {
     // --- Laptop ---
 
     /// Starts showing a pairing QR: a new one-time code, valid for [`OFFER_VALID`]. Any pairing
-    /// waiting for "Codes match" is dropped.
+    /// waiting to be confirmed is dropped.
     fn start_offer(&self, address: String, name: String) -> Result<PairingOffer, String> {
         let secret = pairing::new_secret().map_err(|err| err.to_string())?;
         let offer = PairingOffer { key: *self.key()?.public(), secret, address, name };
@@ -237,7 +237,7 @@ impl SyncState {
         Ok(())
     }
 
-    /// Laptop: a phone that connected with the QR and waits for "Codes match" here.
+    /// Laptop: a phone that connected with the QR and waits to be confirmed here.
     fn pairing_request(&self) -> Result<Option<PairingRequest>, String> {
         Ok(lock(&self.pending)?
             .as_ref()
@@ -363,11 +363,22 @@ impl SyncState {
         Ok(request)
     }
 
-    /// "Codes match" (`accept`) or "Cancel" for the waiting pairing. The laptop adds the phone to
-    /// its devices; a phone keeps only this laptop.
-    fn confirm(&self, accept: bool) -> Result<(), String> {
-        let Some(pending) = lock(&self.pending)?.take() else {
-            return Err("No device is waiting to be paired; start again.".into());
+    /// "Pair" (laptop) / "Done" (phone) (`accept`) or "Cancel" for the waiting pairing. The laptop
+    /// adds the phone to its devices, only with `typed_code` = the code on the phone's screen: a
+    /// device that scanned the QR before your phone never shows its code there. A wrong code keeps
+    /// the pairing waiting. A phone keeps only this laptop.
+    fn confirm(&self, accept: bool, typed_code: Option<&str>) -> Result<(), String> {
+        let pending = {
+            let mut waiting = lock(&self.pending)?;
+            let Some(pending) = waiting.take() else {
+                return Err("No device is waiting to be paired; start again.".into());
+            };
+            let typed = typed_code.map(|code| code.replace(' ', ""));
+            if accept && pending.address.is_none() && typed.as_deref() != Some(pending.code.as_str()) {
+                *waiting = Some(pending);
+                return Err("That isn't the code on the phone. Check it and type it again.".into());
+            }
+            pending
         };
         if !accept {
             return Ok(());
@@ -540,7 +551,7 @@ fn phone_error(err: LinkError, address: &str) -> String {
                 io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset | io::ErrorKind::ConnectionAborted
             ) =>
         {
-            "The laptop hung up: it doesn't know this phone. Tap \"Codes match\" on the laptop, or pair again.".into()
+            "The laptop hung up: it doesn't know this phone. Type this phone's code on the laptop, or pair again.".into()
         }
         LinkError::Io(_) => format!(
             "Can't reach the laptop at {address}. Check that DLOCK is open there, both devices are on the same Wi-Fi, \
@@ -680,10 +691,11 @@ pub async fn list_devices(state: State<'_, SyncState>) -> Result<DevicesStatus, 
 
 // --- Commands: either side ---
 
-/// "Codes match" (`accept`) or "Cancel" for the pairing waiting on this device.
+/// "Pair" (laptop) / "Done" (phone) (`accept`) or "Cancel" for the pairing waiting on this
+/// device; the laptop also needs the `code` typed from the phone's screen.
 #[tauri::command]
-pub async fn confirm_pairing(app: AppHandle, accept: bool) -> Result<(), String> {
-    blocking(app, move |state| state.confirm(accept)).await
+pub async fn confirm_pairing(app: AppHandle, accept: bool, code: Option<String>) -> Result<(), String> {
+    blocking(app, move |state| state.confirm(accept, code.as_deref())).await
 }
 
 // --- Commands: phone (Android) ---
@@ -809,12 +821,12 @@ mod tests {
         address
     }
 
-    /// Pairs the phone with the laptop, "Codes match" on both.
+    /// Pairs the phone with the laptop: "Done" on the phone, its code typed on the laptop.
     fn pair(laptop: &SyncState, phone: &SyncState, address: String) {
         let qr = laptop.start_offer(address, "Test laptop".into()).expect("offer").to_qr_text();
-        phone.pair_with(&qr, "Test phone").expect("pair");
-        phone.confirm(true).expect("phone confirms");
-        laptop.confirm(true).expect("laptop confirms");
+        let request = phone.pair_with(&qr, "Test phone").expect("pair");
+        phone.confirm(true, None).expect("phone confirms");
+        laptop.confirm(true, Some(&request.code)).expect("laptop confirms");
     }
 
     #[test]
@@ -832,9 +844,14 @@ mod tests {
         assert_eq!((waiting.name.as_str(), &waiting.code), ("Test phone", &request.code));
         assert!(phone.pair_with(&qr, "Other phone").is_err(), "the QR works once");
 
-        phone.confirm(true).expect("phone confirms");
+        phone.confirm(true, None).expect("phone confirms");
         assert!(phone.get_vault().is_err(), "the laptop hasn't confirmed yet");
-        laptop.confirm(true).expect("laptop confirms");
+        assert!(laptop.confirm(true, None).is_err(), "the laptop needs the phone's code");
+        let wrong = if request.code == "000000" { "111111" } else { "000000" };
+        assert!(laptop.confirm(true, Some(wrong)).is_err(), "a wrong code doesn't pair");
+        assert!(laptop.devices().expect("devices").is_empty());
+        let spaced = format!("{} {}", &request.code[..3], &request.code[3..]);
+        laptop.confirm(true, Some(&spaced)).expect("the right code (as shown, with a space) pairs");
         assert_eq!(laptop.devices().expect("devices")[0].name, "Test phone");
 
         phone.get_vault().expect("get vault");
@@ -857,7 +874,7 @@ mod tests {
 
         let qr = laptop.start_offer(address.clone(), "Test laptop".into()).expect("offer").to_qr_text();
         phone.pair_with(&qr, "Test phone").expect("pair");
-        laptop.confirm(false).expect("cancel");
+        laptop.confirm(false, None).expect("cancel");
         assert!(laptop.devices().expect("devices").is_empty());
 
         let qr = laptop.start_offer(address, "Test laptop".into()).expect("offer").to_qr_text();

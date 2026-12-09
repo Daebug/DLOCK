@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { formatCode } from "./otpCountdown";
 import { QrImage } from "./QrImage";
 import { confirmPairing, minutesSeconds, PairingQr, pairingRequest, PairingRequest, startPairing, stopPairing } from "./sync";
 
@@ -7,20 +6,22 @@ import { confirmPairing, minutesSeconds, PairingQr, pairingRequest, PairingReque
 const POLL_MS = 1000;
 
 interface PairingPanelProps {
-  /** After "Codes match": the phone's name. */
+  /** After "Pair": the phone's name. */
   onPaired: (name: string) => void;
   onCancel: () => void;
 }
 
 /**
- * Laptop (Windows): shows the pairing QR for a phone to scan, then the phone's 6-digit code to
- * compare. The QR works once and for a few minutes.
+ * Laptop (Windows): shows the pairing QR for a phone to scan, then asks for the 6-digit code the
+ * phone shows. The laptop doesn't show that code: someone who scanned the QR before your phone
+ * can't pair, because your phone never shows their code. The QR works once and for a few minutes.
  */
 export function PairingPanel({ onPaired, onCancel }: PairingPanelProps) {
   const [qr, setQr] = useState<PairingQr | null>(null);
   const [expiresAt, setExpiresAt] = useState(0);
   const [now, setNow] = useState(Date.now());
   const [request, setRequest] = useState<PairingRequest | null>(null);
+  const [typedCode, setTypedCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Each new code replaces the last one in Rust, so make it once (StrictMode runs effects twice).
@@ -29,6 +30,7 @@ export function PairingPanel({ onPaired, onCancel }: PairingPanelProps) {
   async function showNewCode() {
     setError(null);
     setRequest(null);
+    setTypedCode("");
     try {
       const next = await startPairing();
       setQr(next);
@@ -59,7 +61,7 @@ export function PairingPanel({ onPaired, onCancel }: PairingPanelProps) {
     setBusy(true);
     setError(null);
     try {
-      await confirmPairing(accept);
+      await confirmPairing(accept, accept ? typedCode : undefined);
       if (accept) onPaired(request.name);
       else void showNewCode();
     } catch (err) {
@@ -81,17 +83,34 @@ export function PairingPanel({ onPaired, onCancel }: PairingPanelProps) {
           <p>
             <strong>{request.name}</strong> wants to pair with this laptop.
           </p>
-          <p>
-            Tap Codes match only if the phone shows <strong className="otp-code">{formatCode(request.code)}</strong>.
-          </p>
-          <div className="form-buttons">
-            <button type="button" className="primary-button" onClick={() => void answer(true)} disabled={busy}>
-              Codes match
-            </button>
-            <button type="button" className="secondary-button" onClick={() => void answer(false)} disabled={busy}>
-              Cancel
-            </button>
-          </div>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void answer(true);
+            }}
+          >
+            <label className="field">
+              Type the 6-digit code your phone shows
+              <input
+                value={typedCode}
+                onChange={(event) => setTypedCode(event.target.value.replace(/[^\d ]/g, ""))}
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={7}
+                autoFocus
+                disabled={busy}
+              />
+            </label>
+            <p className="hint">If your phone shows no code, or another name than yours, press Cancel.</p>
+            <div className="form-buttons">
+              <button type="submit" className="primary-button" disabled={busy || typedCode.replace(/ /g, "").length !== 6}>
+                Pair
+              </button>
+              <button type="button" className="secondary-button" onClick={() => void answer(false)} disabled={busy}>
+                Cancel
+              </button>
+            </div>
+          </form>
         </>
       ) : qr && now < expiresAt ? (
         <>

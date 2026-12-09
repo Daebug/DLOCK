@@ -71,6 +71,13 @@ export function displayTitle(entry: { title: string }): string {
   return isBlank(entry.title) ? "(no title)" : entry.title;
 }
 
+/** The first character of the title, uppercased, for the row's monogram ("?" without a title). */
+export function entryInitial(entry: { title: string }): string {
+  // Array.from splits by code point, so an emoji stays whole.
+  const first = Array.from(entry.title.trim())[0];
+  return first === undefined ? "?" : first.toLocaleUpperCase();
+}
+
 /** Lowercase without accents, so "Café" matches "cafe". */
 function fold(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();

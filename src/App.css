@@ -1,27 +1,173 @@
+/*
+ * DLOCK's theme, from the portfolio's palette: near-black ground, warm beige ink, one coral
+ * accent; League Spartan for titles, DM Sans for text, JetBrains Mono for secrets and labels.
+ * Dark by default; a light "sand" set follows the OS light setting. Components use only the
+ * tokens below, so a color changes in one place.
+ */
 :root {
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  color: #1c1c1e;
-  background-color: #f2f2f7;
+  color-scheme: dark light;
+
+  --bg: #0d0d0d;
+  --surface: #171615;
+  --raised: #1f1d1b;
+  --ink: #c9bfad;
+  --ink-strong: #eee8dc;
+  --muted: #948b7d;
+  --accent: #eb5939;
+  --accent-ink: #0d0d0d;
+  /* Coral as text (links, labels): the same coral passes 4.5:1 on the dark ground. */
+  --accent-text: #eb5939;
+  --glow: #4a1a10;
+  --danger: #ff6b78;
+  --success: #7fbf8e;
+  --warning: #e8b23a;
+  --line: color-mix(in oklab, var(--ink) 11%, transparent);
+  --line-strong: color-mix(in oklab, var(--ink) 20%, transparent);
+  --field: color-mix(in oklab, var(--ink) 4%, var(--bg));
+  --warning-bg: color-mix(in oklab, var(--warning) 12%, var(--surface));
+  --hover: color-mix(in oklab, var(--ink) 6%, transparent);
+
+  --font-display: "League Spartan Variable", "Futura", system-ui, sans-serif;
+  --font-text: "DM Sans Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, Consolas, monospace;
+
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 20px;
+  /* Motion (the portfolio's rules): quick ease-out, no bounce, transform and opacity only. */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-enter: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-io: cubic-bezier(0.65, 0, 0.35, 1);
+  --t-press: 90ms;
+  --t-fast: 150ms;
+  --t-panel: 200ms;
+  --t-slide: 240ms;
+  --t-screen: 240ms;
+  --t-enter: 520ms;
+  --nav-h: 40px;
+
+  font-family: var(--font-text);
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--ink);
+  background-color: var(--bg);
 }
 
-@media (prefers-color-scheme: dark) {
+@media (prefers-color-scheme: light) {
   :root {
-    color: #f2f2f7;
-    background-color: #1c1c1e;
+    --bg: #eee8dc;
+    --surface: #f6f2ea;
+    --raised: #e0d9cb;
+    --ink: #2a2622;
+    --ink-strong: #0d0d0d;
+    --muted: #5c544a;
+    --accent-text: #b23a1f;
+    --glow: #e9b9a6;
+    --danger: #b3261e;
+    --success: #2f7a45;
+    --warning: #8a5a00;
+    --field: #fbf9f4;
   }
 }
 
 body {
   margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  /* Two soft coral glows behind everything: the portfolio's ground, without its animation. */
+  background:
+    radial-gradient(60vw 50vh at 0% 0%, color-mix(in oklab, var(--glow) 55%, transparent), transparent 70%),
+    radial-gradient(50vw 45vh at 100% 100%, color-mix(in oklab, var(--glow) 35%, transparent), transparent 70%),
+    var(--bg);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
 }
 
+h1,
+h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: -0.01em;
+  line-height: 0.95;
+  color: var(--ink-strong);
+}
+
+h2 {
+  font-size: clamp(1.45rem, 1.2rem + 0.8vw, 1.9rem);
+  overflow-wrap: anywhere;
+}
+
+/* An entry's own title keeps the user's capitals ("eBay" stays "eBay"). */
+h2.entry-name {
+  text-transform: none;
+  letter-spacing: -0.02em;
+}
+
+/* Small mono labels in coral: the portfolio's eyebrow. */
+h3 {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  color: var(--accent-text);
+}
+
+h4 {
+  margin: 4px 0 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--ink-strong);
+}
+
+a {
+  color: var(--accent-text);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+::selection {
+  background-color: color-mix(in oklab, var(--accent) 35%, transparent);
+}
+
+.icon {
+  flex-shrink: 0;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 1.6rem;
+  letter-spacing: 0.02em;
+}
+
+/* DLOCK's mark (Logo.tsx): the body in the text colour, the arch in coral. */
+.brand .logo {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  color: var(--ink-strong);
+}
+
+/* Locked, loading and auto-type screens: one centered column. */
 .container {
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 0 16px;
+  gap: 20px;
+  /* Android draws DLOCK edge to edge: keep clear of the status and navigation bars. */
+  padding: max(24px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   box-sizing: border-box;
 }
 
@@ -29,24 +175,324 @@ body {
   justify-content: flex-start;
 }
 
+/* Lock screen: the mark above the name. */
+.container > .brand {
+  flex-direction: column;
+  gap: 14px;
+  font-size: clamp(2.1rem, 1.6rem + 2vw, 2.8rem);
+}
+
+.container > .brand .logo {
+  width: 72px;
+  height: 72px;
+}
+
+.container > .entry-details {
+  width: 100%;
+  max-width: 480px;
+}
+
 .vault-form {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   width: 100%;
-  max-width: 320px;
+  max-width: 340px;
+  box-sizing: border-box;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background-color: var(--surface);
 }
 
 .vault-form h2 {
-  margin: 0;
-  font-size: 1.1rem;
+  font-size: 1.4rem;
 }
 
+/*
+ * Unlocked layouts by width:
+ *   < 760px      top bar with section chips (phones)
+ *   760-1099px   sidebar + one screen at a time
+ *   >= 1100px    sidebar + entry list beside the open entry (WIDE_QUERY in useMediaQuery.ts)
+ */
+.app-shell {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.sidebar {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  height: 100vh;
+  height: 100dvh;
+  box-sizing: border-box;
+  padding: max(24px, env(safe-area-inset-top)) 12px max(24px, env(safe-area-inset-bottom))
+    max(12px, env(safe-area-inset-left));
+  border-right: 1px solid var(--line);
+  background-color: color-mix(in oklab, var(--bg) 70%, transparent);
+  overflow-y: auto;
+}
+
+.sidebar .brand {
+  padding: 0 10px;
+}
+
+.section-nav,
+.sidebar-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sidebar-actions {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--nav-h);
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--t-fast) var(--ease),
+    color var(--t-fast) var(--ease);
+}
+
+.nav-item .icon {
+  color: var(--muted);
+  transition: color var(--t-fast) var(--ease);
+}
+
+.nav-item.selected {
+  background-color: color-mix(in oklab, var(--accent) 14%, transparent);
+  color: var(--ink-strong);
+  font-weight: 600;
+}
+
+.nav-item.selected .icon {
+  color: var(--accent);
+}
+
+.nav-item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.main {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  max-width: 760px;
+  justify-self: center;
+  box-sizing: border-box;
+  padding: max(28px, env(safe-area-inset-top)) max(32px, env(safe-area-inset-right))
+    max(32px, env(safe-area-inset-bottom)) 32px;
+}
+
+.main-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+}
+
+.screen-title {
+  font-size: clamp(1.7rem, 1.2rem + 1.6vw, 2.5rem);
+}
+
+@media (min-width: 760px) and (max-width: 1099px) {
+  .app-shell {
+    grid-template-columns: 200px minmax(0, 1fr);
+  }
+}
+
+/* Two panes: the list keeps its own scroll, so a long list never pushes the entry away. */
+.main.wide {
+  max-width: 1240px;
+}
+
+/* Narrow: the panes are plain parts of the screen's column. */
+.panes,
+.panes > section {
+  display: contents;
+}
+
+.split {
+  display: grid;
+  grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.split > .list-pane {
+  position: sticky;
+  top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.split > .list-pane[inert] {
+  opacity: 0.5;
+}
+
+.split > .detail-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.pane-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 72px 24px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-md);
+  color: var(--muted);
+  text-align: center;
+}
+
+.pane-empty .icon {
+  width: 28px;
+  height: 28px;
+  color: var(--accent);
+}
+
+.header-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+@media (max-width: 759px) {
+  .app-shell {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+  }
+
+  .sidebar {
+    z-index: 1;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      "brand actions"
+      "nav nav";
+    gap: 12px;
+    height: auto;
+    padding: max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 12px
+      max(16px, env(safe-area-inset-left));
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+    background-color: color-mix(in oklab, var(--bg) 85%, transparent);
+    backdrop-filter: blur(10px);
+    overflow: visible;
+  }
+
+  .sidebar .brand {
+    grid-area: brand;
+    padding: 0;
+    font-size: 1.4rem;
+  }
+
+  .sidebar-actions {
+    grid-area: actions;
+    flex-direction: row;
+    margin: 0;
+    padding: 0;
+    border: none;
+  }
+
+  .sidebar-actions .nav-item {
+    justify-content: center;
+    width: 40px;
+    padding: 0;
+  }
+
+  .sidebar-actions .nav-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* Sections become a row of chips that scrolls sideways. */
+  .section-nav {
+    grid-area: nav;
+    flex-direction: row;
+    gap: 6px;
+    margin: 0 -16px;
+    padding: 0 16px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .section-nav .nav-item {
+    flex-shrink: 0;
+    gap: 6px;
+    min-height: 36px;
+    padding: 0 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+
+  .section-nav .nav-item.selected {
+    border-color: var(--accent);
+    background-color: var(--accent);
+    color: var(--accent-ink);
+  }
+
+  .section-nav .nav-item.selected .icon {
+    color: var(--accent-ink);
+  }
+
+  .main {
+    padding: 18px max(16px, env(safe-area-inset-right)) max(28px, env(safe-area-inset-bottom))
+      max(16px, env(safe-area-inset-left));
+  }
+}
+
+/* Landscape phones: the top bar scrolls away instead of covering a third of the screen. */
+@media (max-width: 759px) and (max-height: 500px) {
+  .sidebar {
+    position: static;
+  }
+}
+
+/* Form controls */
 .field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  font-size: 0.9rem;
+  gap: 6px;
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--muted);
 }
 
 .field input,
@@ -54,34 +500,89 @@ body {
 .field select,
 .search-input,
 .sort-select select,
-.vault-form button,
-.primary-button,
-.secondary-button,
-.danger-button {
+.import-column select {
+  box-sizing: border-box;
+  min-height: 42px;
+  padding: 9px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background-color: var(--field);
+  color: var(--ink-strong);
   font: inherit;
-  padding: 10px 12px;
-  border-radius: 8px;
-  border: 1px solid #c7c7cc;
+  font-size: 0.95rem;
+  font-weight: 400;
+  transition:
+    border-color var(--t-fast) var(--ease),
+    box-shadow var(--t-fast) var(--ease);
 }
 
+.field input:focus,
+.field textarea:focus,
+.field select:focus,
+.search-input:focus,
+.sort-select select:focus,
+.import-column select:focus {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 25%, transparent);
+}
+
+.field input::placeholder,
+.field textarea::placeholder,
+.search-input::placeholder {
+  color: var(--muted);
+}
+
+.field textarea {
+  resize: vertical;
+}
+
+.checkbox input,
+.share-choice input {
+  accent-color: var(--accent);
+}
+
+.slider input {
+  flex: 1;
+  accent-color: var(--accent);
+}
+
+/* Buttons: coral fill for the main action, quiet fill for others, red outline for danger. */
 .vault-form button,
 .primary-button,
 .secondary-button,
 .danger-button {
-  border: none;
-  background-color: #007aff;
-  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 8px 16px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background-color: var(--accent);
+  color: var(--accent-ink);
+  font: inherit;
+  font-weight: 600;
   cursor: pointer;
+  transition:
+    background-color var(--t-fast) var(--ease),
+    border-color var(--t-fast) var(--ease),
+    color var(--t-fast) var(--ease),
+    transform var(--t-fast) var(--ease);
 }
 
 .secondary-button,
 .vault-form .secondary-button {
-  background-color: #e5e5ea;
-  color: inherit;
+  border-color: var(--line-strong);
+  background-color: var(--raised);
+  color: var(--ink-strong);
 }
 
 .danger-button {
-  background-color: #ff3b30;
+  border-color: var(--danger);
+  background-color: transparent;
+  color: var(--danger);
 }
 
 .vault-form button:disabled,
@@ -89,37 +590,63 @@ body {
 .secondary-button:disabled,
 .danger-button:disabled,
 .link-button:disabled {
-  opacity: 0.6;
+  opacity: 0.5;
   cursor: default;
 }
 
-.vault-view {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  width: 100%;
-  max-width: 480px;
+.link-button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
 }
 
-.toolbar {
+.link-button.danger-link {
+  color: var(--danger);
+}
+
+.form-buttons {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+/* Screens */
+.entry-form,
+.entry-details,
+.share-screen,
+.settings-section,
+.pairing-panel,
+.migration-checklist,
+.qr-scanner {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.qr-scanner,
+.pairing-panel {
   gap: 8px;
 }
 
-.entry-form {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+.entry-details > .link-button {
+  align-self: flex-start;
 }
 
-.entry-form h2 {
+.settings-section p {
   margin: 0;
-  font-size: 1.3rem;
 }
 
-.field textarea {
-  resize: vertical;
+.settings-screen .settings-section {
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background-color: var(--surface);
 }
 
 .password-input {
@@ -131,7 +658,7 @@ body {
 .password-input input {
   flex: 1;
   min-width: 0;
-  font-family: ui-monospace, Consolas, monospace;
+  font-family: var(--font-mono);
 }
 
 .generate-link {
@@ -139,41 +666,54 @@ body {
   font-size: 0.9rem;
 }
 
+.generator,
+.confirm-box {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background-color: var(--surface);
+}
+
 .generator {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px 14px;
-  border-radius: 10px;
-  background-color: #ffffff;
+}
+
+.confirm-box {
+  border-color: color-mix(in oklab, var(--danger) 40%, transparent);
+}
+
+.confirm-box p {
+  margin: 0 0 8px;
 }
 
 .segmented {
   display: flex;
-  border-radius: 8px;
-  overflow: hidden;
-  border: 1px solid #c7c7cc;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background-color: var(--field);
 }
 
 .segmented button {
   flex: 1;
-  padding: 8px;
+  padding: 7px 8px;
   border: none;
+  border-radius: 6px;
   background: none;
-  color: inherit;
+  color: var(--ink);
   font: inherit;
+  font-size: 0.9rem;
   cursor: pointer;
-}
-
-/* The sections don't fit in one row on a phone: rows of three. */
-.segmented.sections {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  transition: background-color var(--t-fast) var(--ease);
 }
 
 .segmented button.selected {
-  background-color: #007aff;
-  color: #ffffff;
+  background-color: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
 }
 
 .slider,
@@ -184,34 +724,16 @@ body {
   font-size: 0.9rem;
 }
 
-.slider input {
-  flex: 1;
-}
-
 .generated {
   padding: 10px 12px;
-  border-radius: 8px;
-  background-color: #f2f2f7;
+  border-radius: var(--r-sm);
+  background-color: var(--field);
+  color: var(--ink-strong);
+  font-family: var(--font-mono);
   overflow-wrap: anywhere;
 }
 
-.form-buttons {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 4px;
-}
-
-.confirm-box {
-  padding: 12px 14px;
-  border-radius: 10px;
-  background-color: #ffffff;
-}
-
-.confirm-box p {
-  margin: 0 0 8px;
-}
-
+/* Entry list */
 .list-controls {
   display: flex;
   flex-wrap: wrap;
@@ -219,60 +741,56 @@ body {
   gap: 8px 12px;
 }
 
-.search-input {
-  flex: 1 1 200px;
+.search-field {
+  position: relative;
+  display: flex;
+  flex: 1 1 220px;
   min-width: 0;
+}
+
+.search-field .icon {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.search-input {
+  flex: 1;
+  min-width: 0;
+  padding-left: 38px;
 }
 
 .sort-select {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 0.9rem;
-}
-
-.sort-select select,
-.field select {
-  background-color: #ffffff;
-  color: inherit;
-}
-
-.settings-section {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.settings-section h3 {
-  margin: 0;
-  font-size: 1rem;
-}
-
-.settings-section h4 {
-  margin: 4px 0 0;
-  font-size: 0.95rem;
-}
-
-.settings-section p {
-  margin: 0;
+  gap: 8px;
+  font-size: 0.85rem;
+  color: var(--muted);
 }
 
 .empty {
+  margin: 24px 0;
   text-align: center;
-  opacity: 0.6;
+  color: var(--muted);
 }
 
 .entry-list {
   list-style: none;
   margin: 0;
   padding: 0;
-  border-radius: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
   overflow: hidden;
-  background-color: #ffffff;
+  background-color: var(--surface);
 }
 
 .entry-list li + li {
-  border-top: 1px solid #e5e5ea;
+  border-top: 1px solid var(--line);
 }
 
 .entry-row {
@@ -281,52 +799,49 @@ body {
   gap: 2px;
   width: 100%;
   box-sizing: border-box;
-  padding: 10px 14px;
+  min-height: 56px;
+  justify-content: center;
+  padding: 10px 16px;
   border: none;
   background: none;
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease);
 }
 
-.share-screen {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+/* The entry open in the detail pane. */
+.entry-list li:has(> .entry-row.selected) {
+  background-color: color-mix(in oklab, var(--accent) 10%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
-.entry-row.share-choice {
+/* A row with a monogram: the letter on the left, title and subtitle stacked beside it. */
+.entry-row:has(> .avatar) {
   display: grid;
-  grid-template-columns: auto 1fr;
-  column-gap: 10px;
-  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 12px;
+  align-content: center;
 }
 
-.entry-row.share-choice .entry-subtitle {
+.entry-row:has(> .avatar) > :not(.avatar) {
   grid-column: 2;
 }
 
-.deleted-row {
-  display: flex;
-  align-items: center;
-}
-
-.deleted-row .entry-row {
-  flex: 1;
-  min-width: 0;
-  cursor: default;
-}
-
-.deleted-actions {
-  display: flex;
-  gap: 14px;
-  flex-shrink: 0;
-  padding-right: 14px;
-}
-
-.link-button.danger-link {
-  color: #ff3b30;
+.avatar {
+  grid-row: 1 / span 2;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background-color: color-mix(in oklab, var(--accent) 15%, var(--raised));
+  color: var(--accent-text);
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1;
 }
 
 .entry-title,
@@ -337,57 +852,86 @@ body {
   max-width: 100%;
 }
 
+.entry-title {
+  font-weight: 500;
+  color: var(--ink-strong);
+}
+
 .entry-subtitle {
   font-size: 0.85rem;
-  opacity: 0.6;
+  color: var(--muted);
 }
 
-.link-button {
-  padding: 0;
-  border: none;
-  background: none;
-  color: #007aff;
-  font: inherit;
-  cursor: pointer;
+.entry-row.share-choice {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 12px;
+  align-items: center;
 }
 
-.entry-details {
+.entry-row.share-choice .entry-subtitle {
+  grid-column: 2;
+}
+
+.deleted-row,
+.code-row {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+}
+
+.deleted-row .entry-row,
+.code-row .entry-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.deleted-row .entry-row {
+  cursor: default;
+}
+
+.deleted-actions {
+  display: flex;
+  gap: 14px;
+  flex-shrink: 0;
+  padding-right: 16px;
+}
+
+.code-cell {
+  display: flex;
+  align-items: center;
   gap: 12px;
+  flex-shrink: 0;
+  max-width: 50%;
+  padding-right: 16px;
 }
 
-.entry-details > .link-button {
-  align-self: flex-start;
-}
-
-.entry-details h2 {
-  margin: 0;
-  font-size: 1.3rem;
-  overflow-wrap: anywhere;
-}
-
+/* Entry details */
 .entry-details dl {
   margin: 0;
-  border-radius: 10px;
-  background-color: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background-color: var(--surface);
 }
 
 .detail-field {
-  padding: 10px 14px;
+  padding: 12px 16px;
 }
 
 .detail-field + .detail-field {
-  border-top: 1px solid #e5e5ea;
+  border-top: 1px solid var(--line);
 }
 
 .detail-field dt {
-  font-size: 0.8rem;
-  opacity: 0.6;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--muted);
 }
 
 .detail-field dd {
-  margin: 2px 0 0;
+  margin: 4px 0 0;
+  color: var(--ink-strong);
   overflow-wrap: anywhere;
 }
 
@@ -409,40 +953,88 @@ body {
   flex-shrink: 0;
 }
 
-.notice {
-  margin: 0;
-  font-size: 0.9rem;
-  text-align: center;
-  opacity: 0.75;
-}
-
 .password {
-  font-family: ui-monospace, Consolas, monospace;
+  font-family: var(--font-mono);
 }
 
+.notes {
+  white-space: pre-wrap;
+}
+
+/* Codes */
 .otp-code {
-  font-size: 1.15rem;
+  font-family: var(--font-mono);
+  font-size: 1.2rem;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.08em;
   white-space: nowrap;
+  color: var(--ink-strong);
 }
 
 .otp-countdown {
-  min-width: 3.5ch;
-  font-size: 0.85rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  /* Ring + "30 s", so the width doesn't change as the seconds count down. */
+  min-width: calc(16px + 6px + 4ch);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
   font-variant-numeric: tabular-nums;
-  text-align: right;
-  opacity: 0.6;
+  color: var(--muted);
+}
+
+.otp-ring {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  /* Starts draining from 12 o'clock. */
+  transform: rotate(-90deg);
+}
+
+.otp-ring circle {
+  fill: none;
+  stroke-width: 2.5;
+}
+
+.otp-ring-track {
+  stroke: var(--line-strong);
+}
+
+.otp-ring-arc {
+  stroke: var(--accent);
+  stroke-linecap: round;
+  /* Ticks come once a second, so a 1 s linear step reads as one smooth drain. */
+  transition:
+    stroke-dashoffset 1s linear,
+    stroke var(--t-fast) var(--ease);
+}
+
+.otp-countdown.ending .otp-ring-arc {
+  stroke: var(--danger);
+}
+
+.copy-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  /* Room for "Copied", so the button doesn't push its neighbours. */
+  min-width: 4.8em;
+}
+
+.copy-button .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.copy-button.copied {
+  color: var(--success);
 }
 
 .otp-countdown.ending {
-  color: #d70015;
-  opacity: 1;
-}
-
-.code-error {
-  font-size: 0.85rem;
-  color: #d70015;
+  color: var(--danger);
 }
 
 .otp-actions {
@@ -456,48 +1048,20 @@ body {
   overflow-wrap: anywhere;
 }
 
-.hint {
-  font-size: 0.8rem;
-  opacity: 0.6;
-}
-
-.code-row {
-  display: flex;
-  align-items: center;
-}
-
-.code-row .entry-row {
-  flex: 1;
-  min-width: 0;
-}
-
-.code-cell {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  flex-shrink: 0;
-  max-width: 50%;
-  padding-right: 14px;
-}
-
-.qr-scanner {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
 .qr-scanner video {
   width: 100%;
   max-height: 50vh;
-  border-radius: 10px;
+  border-radius: var(--r-md);
   background-color: #000000;
   object-fit: cover;
 }
 
-.pairing-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+.pairing-qr {
+  width: min(260px, 70vw);
+  align-self: center;
+  border-radius: var(--r-md);
+  /* QR codes need a light quiet zone to scan, also in dark mode. */
+  background-color: #ffffff;
 }
 
 .join-preview {
@@ -512,47 +1076,87 @@ body {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  padding: 4px 0;
-  border-bottom: 1px solid rgba(128, 128, 128, 0.2);
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
 }
 
-.pairing-qr {
-  width: min(260px, 70vw);
-  align-self: center;
-  border-radius: 10px;
+/* Messages */
+.hint {
+  font-size: 0.8rem;
+  color: var(--muted);
 }
 
-.notes {
-  white-space: pre-wrap;
+.notice {
+  margin: 0;
+  font-size: 0.9rem;
+  text-align: center;
+  color: var(--ink);
+}
+
+.error,
+.code-error {
+  color: var(--danger);
+}
+
+.code-error {
+  font-size: 0.85rem;
 }
 
 .error {
-  color: #d70015;
-  max-width: 320px;
+  max-width: 480px;
+  align-self: center;
   text-align: center;
 }
 
 .vault-path {
-  margin-top: 24px;
-  font-size: 0.75rem;
-  opacity: 0.6;
+  margin: 16px 0 0;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--muted);
   word-break: break-all;
   text-align: center;
 }
 
-.import-screen h3 {
-  margin: 4px 0 0;
-  font-size: 1rem;
+.leftover-warning {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  max-width: 480px;
+  box-sizing: border-box;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in oklab, var(--warning) 40%, transparent);
+  border-radius: var(--r-md);
+  background-color: var(--warning-bg);
 }
 
-.import-steps {
+.main > .leftover-warning {
+  max-width: none;
+}
+
+.leftover-warning p {
+  margin: 0;
+}
+
+.leftover-path {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  word-break: break-all;
+}
+
+/* Import */
+.import-steps,
+.checklist {
   margin: 0;
   padding-left: 1.4em;
-  line-height: 1.5;
+  line-height: 1.6;
 }
 
 .import-file {
   margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
   overflow-wrap: anywhere;
 }
 
@@ -561,7 +1165,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 8px 14px;
+  padding: 8px 16px;
 }
 
 .import-column > span {
@@ -570,50 +1174,12 @@ body {
 }
 
 .import-column select {
-  font: inherit;
+  min-height: 36px;
   padding: 6px 8px;
-  border-radius: 8px;
-  border: 1px solid #c7c7cc;
 }
 
 .import-columns li.unrecognized {
-  background-color: #fff4e5;
-}
-
-.leftover-warning {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  width: 100%;
-  max-width: 480px;
-  box-sizing: border-box;
-  margin-bottom: 16px;
-  padding: 12px 14px;
-  border-radius: 10px;
-  background-color: #fff4e5;
-}
-
-.leftover-warning p {
-  margin: 0;
-}
-
-.leftover-path {
-  font-family: ui-monospace, Consolas, monospace;
-  font-size: 0.85rem;
-  word-break: break-all;
-}
-
-.migration-checklist {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.checklist {
-  margin: 0;
-  padding-left: 1.4em;
-  line-height: 1.5;
+  background-color: var(--warning-bg);
 }
 
 .import-row {
@@ -629,91 +1195,319 @@ body {
 }
 
 .import-note.ok {
-  color: #248a3d;
+  color: var(--success);
 }
 
 .import-note.warning {
-  color: #c93400;
+  color: var(--warning);
 }
 
-@media (prefers-color-scheme: dark) {
-  .field input,
-  .field textarea,
-  .field select,
-  .search-input,
-  .sort-select select {
-    background-color: #2c2c2e;
-    color: #f2f2f7;
-    border-color: #48484a;
+/* Hover only where a mouse hovers: on touch screens a tapped row would stay highlighted. */
+@media (hover: hover) {
+  .nav-item:hover:not(:disabled) {
+    background-color: var(--hover);
+    color: var(--ink-strong);
   }
 
-  .error,
-  .code-error,
-  .otp-countdown.ending {
-    color: #ff6961;
+  .vault-form button:hover:not(:disabled),
+  .primary-button:hover:not(:disabled) {
+    background-color: color-mix(in oklab, var(--accent) 88%, white);
   }
 
-  .entry-list,
-  .entry-details dl,
-  .confirm-box,
-  .generator {
-    background-color: #2c2c2e;
+  /* Buttons step up 1px under the mouse. */
+  .vault-form button:hover:not(:disabled, :active),
+  .primary-button:hover:not(:disabled, :active),
+  .secondary-button:hover:not(:disabled, :active),
+  .danger-button:hover:not(:disabled, :active) {
+    transform: translateY(-1px);
   }
 
-  .segmented {
-    border-color: #48484a;
+  .secondary-button:hover:not(:disabled),
+  .vault-form .secondary-button:hover:not(:disabled) {
+    border-color: color-mix(in oklab, var(--ink) 35%, transparent);
+    background-color: color-mix(in oklab, var(--ink) 10%, var(--raised));
   }
 
-  .generated {
-    background-color: #1c1c1e;
+  .danger-button:hover:not(:disabled) {
+    background-color: color-mix(in oklab, var(--danger) 14%, transparent);
   }
 
-  .secondary-button,
-  .vault-form .secondary-button {
-    background-color: #3a3a3c;
+  .link-button:hover:not(:disabled) {
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
 
-  .entry-list li + li,
-  .detail-field + .detail-field {
-    border-top-color: #48484a;
+  .segmented button:hover:not(.selected) {
+    background-color: var(--hover);
   }
 
-  .import-column select {
-    background-color: #2c2c2e;
-    color: #f2f2f7;
-    border-color: #48484a;
+  button.entry-row:hover {
+    background-color: var(--hover);
   }
+}
 
-  .import-columns li.unrecognized,
-  .leftover-warning {
-    background-color: #3d2e1a;
-  }
-
-  .import-note.ok {
-    color: #30d158;
-  }
-
-  .import-note.warning {
-    color: #ff9f0a;
-  }
-
+/* Fingers: text links get a bigger invisible tap area, nav items a 44px row. */
+@media (pointer: coarse) {
   .link-button {
-    color: #0a84ff;
+    position: relative;
+  }
+
+  .link-button::after {
+    content: "";
+    position: absolute;
+    inset: -12px -6px;
+  }
+
+  :root {
+    --nav-h: 44px;
   }
 }
 
-/* The emergency sheet prints alone: no toolbar, buttons or file path, black on white. */
+/* Small phones: codes and Recently Deleted buttons drop under the title; buttons fill the row. */
+@media (max-width: 420px) {
+  .code-row,
+  .deleted-row {
+    flex-wrap: wrap;
+  }
+
+  .code-row .entry-row,
+  .deleted-row .entry-row {
+    flex-basis: 100%;
+  }
+
+  .code-row .entry-row {
+    min-height: 0;
+    padding-bottom: 4px;
+  }
+
+  .code-cell {
+    max-width: none;
+    width: 100%;
+    box-sizing: border-box;
+    /* Lines the code up with the title, past the monogram. */
+    padding: 0 16px 12px 64px;
+  }
+
+  .deleted-actions {
+    width: 100%;
+    padding: 0 16px 12px;
+  }
+
+  .form-buttons > * {
+    flex: 1 1 auto;
+  }
+
+  .main-header {
+    flex-wrap: wrap;
+  }
+
+  .vault-form {
+    padding: 18px;
+  }
+}
+
+/* Motion. Things move when they appear (a screen, a panel, a message), never on scroll. */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--rise, 8px));
+  }
+}
+
+@keyframes drop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes sidebar-in {
+  from {
+    opacity: 0;
+    transform: translate(var(--from-x, -12px), var(--from-y, 0));
+  }
+}
+
+/* Lock screen: the name, then the form, once when the screen appears. */
+.container > .brand,
+.container > .vault-form {
+  --rise: 12px;
+  animation: rise-in var(--t-enter) var(--ease-enter) backwards;
+}
+
+.container > .vault-form {
+  animation-delay: 60ms;
+}
+
+/* While the master password is checked (Argon2, ~1 s) the lock's arch lifts open. */
+.brand .shackle {
+  transition: transform var(--t-slide) var(--ease-enter);
+}
+
+[aria-busy="true"] > .brand .shackle {
+  /* In the mark's 64-unit grid. */
+  transform: translateY(-6px);
+}
+
+/* Unlock and lock swap the whole screen (withViewTransition in viewTransition.ts). */
+::view-transition-old(root) {
+  animation: vt-out var(--t-panel) var(--ease) both;
+}
+
+::view-transition-new(root) {
+  animation: vt-in 320ms var(--ease-enter) both;
+}
+
+@keyframes vt-out {
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+
+@keyframes vt-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.app-shell > .sidebar {
+  animation: sidebar-in 320ms var(--ease-enter) backwards;
+}
+
+.app-shell > .main {
+  animation: rise-in 320ms var(--ease-enter) 40ms backwards;
+}
+
+@media (max-width: 759px) {
+  .app-shell > .sidebar {
+    --from-x: 0;
+    --from-y: -8px;
+  }
+}
+
+/* A new screen (entry, form, settings, share, import, a section's list) rises in. */
+.main .entry-details,
+.container > .entry-details,
+.main .entry-form,
+.main .share-screen,
+.section-body,
+.pane-empty {
+  animation: rise-in var(--t-screen) var(--ease-enter) backwards;
+}
+
+.section-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.confirm-box,
+.generator {
+  animation: drop-in var(--t-panel) var(--ease) backwards;
+}
+
+.notice,
+.error[role="alert"],
+.leftover-warning {
+  --rise: 6px;
+  animation: rise-in var(--t-panel) var(--ease) backwards;
+}
+
+/* A new 2FA code fades in (the span is keyed by the code). */
+.otp-code {
+  --rise: 4px;
+  animation: rise-in var(--t-panel) var(--ease) backwards;
+}
+
+.copy-button.copied {
+  --rise: 3px;
+  animation: rise-in var(--t-fast) var(--ease) backwards;
+}
+
+/* Buttons sink a little when pressed (touch too). */
+.vault-form button:active:not(:disabled),
+.primary-button:active:not(:disabled),
+.secondary-button:active:not(:disabled),
+.danger-button:active:not(:disabled) {
+  transform: translateY(1px) scale(0.985);
+  transition-duration: var(--t-press);
+}
+
+/* Wide sidebar: one highlight slides to the selected section instead of jumping. */
+.section-nav {
+  position: relative;
+}
+
+.nav-indicator {
+  display: none;
+}
+
+@media (min-width: 760px) {
+  .section-nav .nav-item {
+    position: relative;
+    height: var(--nav-h);
+  }
+
+  .section-nav .nav-item.selected {
+    background-color: transparent;
+  }
+
+  .nav-indicator {
+    display: block;
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    height: var(--nav-h);
+    border-radius: var(--r-sm);
+    background-color: color-mix(in oklab, var(--accent) 14%, transparent);
+    /* Rows are --nav-h tall with a 2px gap (.section-nav). */
+    transform: translateY(calc(var(--index) * (var(--nav-h) + 2px)));
+    transition: transform var(--t-slide) var(--ease-io);
+  }
+
+  .section-nav:has(.nav-item:disabled) .nav-indicator {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+
+  ::view-transition-old(*),
+  ::view-transition-new(*),
+  ::view-transition-group(*) {
+    animation: none !important;
+  }
+}
+
+/* The emergency sheet prints alone: no sidebar, buttons or file path, black on white. */
 @media print {
   .no-print,
-  .toolbar,
-  .vault-path,
-  .container > h1 {
+  .sidebar,
+  .main-header,
+  .vault-path {
     display: none !important;
+  }
+
+  .app-shell {
+    display: block;
   }
 
   body,
   .emergency-sheet {
     color: #000000 !important;
     background: #ffffff !important;
+  }
+
+  .emergency-sheet h2,
+  .emergency-sheet h3 {
+    color: #000000 !important;
   }
 }

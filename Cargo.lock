@@ -1043,6 +1043,9 @@ dependencies = [
 [[package]]
 name = "dlock-native-host"
 version = "0.1.0"
+dependencies = [
+ "windows",
+]
 
 [[package]]
 name = "dlopen2"

@@ -25,8 +25,9 @@ export function pendingBrowserApproval(): Promise<ApprovalRequest | null> {
   return invoke<ApprovalRequest | null>("pending_browser_approval");
 }
 
-export function answerBrowserApproval(allow: boolean): Promise<void> {
-  return invoke("answer_browser_approval", { allow });
+/** Answers the waiting browser whose `code` was shown; fails if another browser asked meanwhile. */
+export function answerBrowserApproval(allow: boolean, code: string): Promise<void> {
+  return invoke("answer_browser_approval", { allow, code });
 }
 
 export function listBrowsers(): Promise<BrowsersStatus> {

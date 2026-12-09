@@ -19,7 +19,7 @@ class DlockAutofillService : AutofillService() {
   override fun onFillRequest(request: FillRequest, cancellationSignal: CancellationSignal, callback: FillCallback) {
     val structure = request.fillContexts.lastOrNull()?.structure ?: return callback.onSuccess(null)
     try {
-      val form = AssistParser.parse(structure)
+      val form = AssistParser.parse(this, structure)
       // Never fill DLOCK's own screens (they are also left out of autofill).
       if (form.packageName == packageName) return callback.onSuccess(null)
       NativeVault.init(dataDir.absolutePath)
