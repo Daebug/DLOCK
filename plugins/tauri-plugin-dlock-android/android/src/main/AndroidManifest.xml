@@ -8,6 +8,29 @@
     <!-- Android 17+: Wi-Fi sync with the laptop on the home network (asked before connecting). -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
+    <!-- Autofill checks a browser's signing certificate before trusting the website it reports
+         (Browsers.kt). Android 11+ hides other apps unless they are named here; the same list as
+         BROWSERS in dlock-core's autofill.rs. -->
+    <queries>
+        <package android:name="com.android.chrome" />
+        <package android:name="com.chrome.beta" />
+        <package android:name="com.chrome.dev" />
+        <package android:name="com.chrome.canary" />
+        <package android:name="com.brave.browser" />
+        <package android:name="com.brave.browser_beta" />
+        <package android:name="com.brave.browser_nightly" />
+        <package android:name="org.mozilla.firefox" />
+        <package android:name="org.mozilla.firefox_beta" />
+        <package android:name="org.mozilla.fenix" />
+        <package android:name="com.microsoft.emmx" />
+        <package android:name="com.sec.android.app.sbrowser" />
+        <package android:name="com.opera.browser" />
+        <package android:name="com.duckduckgo.mobile.android" />
+        <package android:name="com.vivaldi.browser" />
+        <package android:name="com.mi.globalbrowser" />
+        <package android:name="com.heytap.browser" />
+    </queries>
+
     <application>
         <!-- DLOCK's autofill service; only Android itself may connect to it (the permission). -->
         <service

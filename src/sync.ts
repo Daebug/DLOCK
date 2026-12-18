@@ -16,7 +16,7 @@ export interface PairingQr {
   validFor: number;
 }
 
-/** A pairing waiting for "Codes match": the other device's name and the 6-digit code. */
+/** A pairing waiting to be confirmed: the other device's name and the 6-digit code. */
 export interface PairingRequest {
   name: string;
   code: string;
@@ -102,9 +102,12 @@ export function onVaultSynced(handler: (notice: SyncNotice) => void): Promise<Un
 
 // Either side
 
-/** "Codes match" (`accept`) or "Cancel" for the pairing waiting on this device. */
-export function confirmPairing(accept: boolean): Promise<void> {
-  return invoke("confirm_pairing", { accept });
+/**
+ * "Pair" (laptop) / "Done" (phone) (`accept`) or "Cancel" for the pairing waiting on this
+ * device. The laptop pairs only with `code`, typed from the phone's screen.
+ */
+export function confirmPairing(accept: boolean, code?: string): Promise<void> {
+  return invoke("confirm_pairing", { accept, code: code ?? null });
 }
 
 // Phone (Android)

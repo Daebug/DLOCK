@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
-import { displayTitle, entrySubtitle, SortOrder } from "./entries";
-import { formatCode, nextChange, secondsLeft } from "./otpCountdown";
+import { CopyButton } from "./CopyButton";
+import { displayTitle, entryInitial, entrySubtitle, SortOrder } from "./entries";
+import { formatCode, nextChange } from "./otpCountdown";
 import { useLiveCodes } from "./useLiveCodes";
 import { useNotice } from "./useNotice";
 import { copyField, EntrySummary, listOtpCodes } from "./vault";
@@ -10,23 +11,28 @@ interface CodeListProps {
   /** Entries to show (already filtered, searched and sorted), all with 2FA. */
   entries: EntrySummary[];
   sortOrder: SortOrder;
+  /** The entry open beside the list (wide screens), highlighted. */
+  selectedId: string | null;
   onSelect: (id: string) => void;
 }
 
 /** The Codes view: each entry with its live 2FA code and a Copy button. */
-export function CodeList({ entries, sortOrder, onSelect }: CodeListProps) {
+export function CodeList({ entries, sortOrder, selectedId, onSelect }: CodeListProps) {
   const { data: rows, error, now } = useLiveCodes(listOtpCodes, nextChange);
   const [notice, setNotice] = useNotice();
   const [copyError, setCopyError] = useState<string | null>(null);
   const rowsById = useMemo(() => new Map(rows?.map((row) => [row.id, row])), [rows]);
 
-  async function handleCopy(id: string) {
+  /** Copies an entry's code; returns whether it worked (an error is shown here). */
+  async function handleCopy(id: string): Promise<boolean> {
     try {
       const seconds = await copyField(id, "otp");
       setCopyError(null);
       setNotice(`Code copied. The clipboard clears in ${seconds} s.`);
+      return true;
     } catch (err) {
       setCopyError(String(err));
+      return false;
     }
   }
 
@@ -59,18 +65,26 @@ export function CodeList({ entries, sortOrder, onSelect }: CodeListProps) {
           const subtitle = entrySubtitle(entry, sortOrder);
           return (
             <li key={entry.id} className="code-row">
-              <button type="button" className="entry-row" onClick={() => onSelect(entry.id)}>
+              <button
+                type="button"
+                className={entry.id === selectedId ? "entry-row selected" : "entry-row"}
+                aria-current={entry.id === selectedId ? "true" : undefined}
+                onClick={() => onSelect(entry.id)}
+              >
+                <span className="avatar" aria-hidden="true">
+                  {entryInitial(entry)}
+                </span>
                 <span className="entry-title">{displayTitle(entry)}</span>
                 {subtitle && <span className="entry-subtitle">{subtitle}</span>}
               </button>
               <span className="code-cell">
                 {row?.code ? (
                   <>
-                    <span className="otp-code">{formatCode(row.code.code)}</span>
-                    <Countdown seconds={secondsLeft(row.code.validUntil, now)} />
-                    <button type="button" className="link-button" onClick={() => void handleCopy(entry.id)}>
-                      Copy
-                    </button>
+                    <span key={row.code.code} className="otp-code">
+                      {formatCode(row.code.code)}
+                    </span>
+                    <Countdown validUntil={row.code.validUntil} period={row.code.period} now={now} />
+                    <CopyButton onCopy={() => handleCopy(entry.id)} />
                   </>
                 ) : (
                   <span className="code-error">{row?.error ?? "Unavailable"}</span>

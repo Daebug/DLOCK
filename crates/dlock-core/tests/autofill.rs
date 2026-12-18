@@ -6,7 +6,7 @@ mod common;
 use common::{fast_kdf, PASSWORD};
 use dlock_core::autofill::{
     chooser_list, classify, entry_matches_web, fill_values, find_matches, find_web_matches, remember_app,
-    web_page_host, FieldInfo, FormFields, MatchRequest,
+    web_page, FieldInfo, FormFields, MatchRequest,
 };
 use dlock_core::entries::{delete_entry, list_entries};
 use dlock_core::vault::{self, VaultError};
@@ -194,12 +194,33 @@ fn desktop_pages_match_like_android_browsers() {
     add(&mut db, "App only", &[("AndroidApp", "com.example.app"), (fields::URL, "androidapp://com.example.app")]);
     let lookalike = add(&mut db, "Lookalike", &[(fields::URL, "https://example.com.evil.net")]);
 
-    let page = web_page_host("https://accounts.example.com/signin?next=/").expect("web page");
+    let page = web_page("https://accounts.example.com/signin?next=/").expect("web page");
     let titles: Vec<String> = find_web_matches(&db, &page).into_iter().map(|entry| entry.title).collect();
     assert_eq!(titles, ["KeePassDX extra URL", "Main URL"]);
     assert!(entry_matches_web(&db, &main, &page).unwrap());
     assert!(!entry_matches_web(&db, &lookalike, &page).unwrap());
     assert!(matches!(entry_matches_web(&db, "missing", &page), Err(VaultError::EntryNotFound)));
+}
+
+#[test]
+fn unencrypted_pages_get_only_entries_saved_for_http() {
+    let mut db = vault::new_database(&fast_kdf());
+    let secure = add(&mut db, "Secure", &[(fields::URL, "https://example.com")]);
+    add(&mut db, "No scheme", &[(fields::URL, "example.com")]);
+    let router = add(&mut db, "Router", &[(fields::URL, "HTTP://192.168.1.1/")]);
+    add(&mut db, "Old site", &[("URL_1", "http://login.example.com")]);
+    let titles = |url: &str| -> Vec<String> {
+        find_web_matches(&db, &web_page(url).expect("web page")).into_iter().map(|entry| entry.title).collect()
+    };
+
+    assert!(titles("http://example.com/login").is_empty(), "never an https or scheme-less login");
+    assert_eq!(titles("http://login.example.com/"), ["Old site"]);
+    assert_eq!(titles("http://192.168.1.1/"), ["Router"]);
+    assert!(!entry_matches_web(&db, &secure, &web_page("http://example.com").unwrap()).unwrap());
+    // https pages are unchanged: they also get entries saved for http.
+    assert_eq!(titles("https://example.com/"), ["No scheme", "Secure"]);
+    assert_eq!(titles("https://login.example.com/"), ["No scheme", "Old site", "Secure"]);
+    assert!(entry_matches_web(&db, &router, &web_page("https://192.168.1.1").unwrap()).unwrap());
 }
 
 #[test]
@@ -210,7 +231,7 @@ fn deleted_entries_are_never_offered() {
     delete_entry(&mut db, &id).expect("delete");
     delete_entry(&mut db, &web).expect("delete");
     assert!(titles_for(&db, "com.example.app", None).is_empty());
-    assert!(find_web_matches(&db, "example.com").is_empty());
+    assert!(find_web_matches(&db, &web_page("https://example.com").unwrap()).is_empty());
     assert!(chooser_list(&db).is_empty());
 }
 

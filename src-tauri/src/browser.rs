@@ -161,12 +161,21 @@ impl Browsers {
         Ok(lock(&self.pending)?.clone())
     }
 
-    /// Your answer to the waiting browser. Only while the vault is unlocked, so nobody can approve
-    /// a browser without the master password.
-    pub fn answer(&self, session: &SharedSession, allow: bool, now: u64) -> Result<(), String> {
+    /// Your answer to the waiting browser whose code you were shown: if another browser asked
+    /// meanwhile (a different code), nothing is answered. Only while the vault is unlocked, so
+    /// nobody can approve a browser without the master password.
+    pub fn answer(&self, session: &SharedSession, allow: bool, code: &str, now: u64) -> Result<(), String> {
         require_unlocked(session)?;
-        let Some(request) = lock(&self.pending)?.take() else {
-            return Ok(());
+        let request = {
+            let mut pending = lock(&self.pending)?;
+            match pending.take() {
+                None => return Ok(()),
+                Some(request) if request.code != code => {
+                    *pending = Some(request);
+                    return Err("Another browser asked meanwhile; check its code again.".into());
+                }
+                Some(request) => request,
+            }
         };
         if allow {
             let mut approved = lock(&self.approved)?;
@@ -221,7 +230,7 @@ impl Browsers {
 }
 
 fn matches(session: &SharedSession, url: &str) -> Result<Value, String> {
-    let Some(page) = autofill::web_page_host(url) else {
+    let Some(page) = autofill::web_page(url) else {
         return Ok(json!({ "entries": [] }));
     };
     let session = session.session()?;
@@ -264,9 +273,9 @@ fn copy_code(session: &SharedSession, desktop: &impl Desktop, id: &str, url: &st
     Ok(json!({ "copied": true }))
 }
 
-/// The host of the page an entry's values are asked for.
-fn page_of(url: &str) -> Result<String, String> {
-    autofill::web_page_host(url).ok_or_else(|| "noMatch".to_string())
+/// The page an entry's values are asked for.
+fn page_of(url: &str) -> Result<autofill::WebPage, String> {
+    autofill::web_page(url).ok_or_else(|| "noMatch".to_string())
 }
 
 fn require_unlocked(session: &SharedSession) -> Result<(), String> {
@@ -344,8 +353,9 @@ pub async fn answer_browser_approval(
     browsers: State<'_, Browsers>,
     vault: State<'_, crate::commands::VaultState>,
     allow: bool,
+    code: String,
 ) -> Result<(), String> {
-    browsers.answer(vault.0, allow, totp::unix_now().map_err(|err| err.to_string())?)
+    browsers.answer(vault.0, allow, &code, totp::unix_now().map_err(|err| err.to_string())?)
 }
 
 #[tauri::command]
@@ -444,9 +454,14 @@ mod tests {
         fn approved(&self) -> Connection {
             let mut connection = Connection::default();
             self.send(&mut connection, json!({ "type": "hello", "key": KEY, "browser": "Chrome" }));
-            self.browsers.answer(&self.session, true, 1).unwrap();
+            self.browsers.answer(&self.session, true, &self.shown_code(), 1).unwrap();
             assert_eq!(self.send(&mut connection, hello(KEY)), json!({ "pairing": "approved" }));
             connection
+        }
+
+        /// The code the approval dialog shows for the waiting browser.
+        fn shown_code(&self) -> String {
+            self.browsers.pending().unwrap().unwrap().code
         }
     }
 
@@ -499,9 +514,23 @@ mod tests {
         let setup = Setup::new("deny");
         let mut connection = Connection::default();
         setup.send(&mut connection, hello(KEY));
-        setup.browsers.answer(&setup.session, false, 1).unwrap();
+        setup.browsers.answer(&setup.session, false, &setup.shown_code(), 1).unwrap();
         assert_eq!(setup.send(&mut connection, hello(KEY)), json!({ "pairing": "denied" }));
         assert!(!file(&setup.dir).exists());
+    }
+
+    #[test]
+    fn only_the_browser_whose_code_was_shown_is_answered() {
+        let setup = Setup::new("swapped");
+        let mut connection = Connection::default();
+        setup.send(&mut connection, hello(KEY));
+        let shown = setup.shown_code();
+        // Another program asks just before Allow is clicked.
+        let other_key = "b".repeat(64);
+        setup.send(&mut Connection::default(), hello(&other_key));
+        assert!(setup.browsers.answer(&setup.session, true, &shown, 1).is_err());
+        assert!(setup.browsers.list().unwrap().is_empty(), "nothing approved");
+        assert_ne!(setup.shown_code(), shown, "the newer request still waits, with its own code");
     }
 
     #[test]
@@ -509,8 +538,9 @@ mod tests {
         let setup = Setup::new("locked_answer");
         let mut connection = Connection::default();
         setup.send(&mut connection, hello(KEY));
+        let shown = setup.shown_code();
         setup.session.lock().unwrap();
-        assert!(setup.browsers.answer(&setup.session, true, 1).is_err());
+        assert!(setup.browsers.answer(&setup.session, true, &shown, 1).is_err());
         assert!(setup.browsers.pending().unwrap().is_some());
         assert!(setup.browsers.remove(&setup.session, "any").is_err());
     }

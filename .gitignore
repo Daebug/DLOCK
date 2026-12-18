@@ -8,6 +8,11 @@
 *.bak
 .env*
 
+# Private notes and local test output (kept out of the public repo)
+CLAUDE.md
+docs/
+.vitest/
+
 # Dependencies and build output
 node_modules/
 target/

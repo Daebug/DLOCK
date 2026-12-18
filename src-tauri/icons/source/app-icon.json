@@ -1,0 +1,7 @@
+{
+  "default": "dlock-icon.svg",
+  "bg_color": "#0d0d0d",
+  "android_bg": "android-bg.svg",
+  "android_fg": "android-fg.svg",
+  "android_monochrome": "android-mono.svg"
+}

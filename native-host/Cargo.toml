@@ -5,5 +5,17 @@ description = "DLOCK native messaging host: relays the browser extension's messa
 edition = "2024"
 publish = false
 
-# Standard library only: the host just passes messages between the browser and DLOCK.
-[dependencies]
+# Otherwise the standard library only: the host just passes messages between the browser and DLOCK.
+[target.'cfg(windows)'.dependencies]
+# Checks that DLOCK's pipe belongs to this Windows user (another account could create a pipe with
+# the same name); the same version src-tauri uses, so nothing new is downloaded.
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_System_Threading",
+] }
+
+[target.'cfg(windows)'.dev-dependencies]
+# Tests create a pipe like DLOCK's.
+windows = { version = "0.62", features = ["Win32_Storage_FileSystem", "Win32_System_Pipes"] }

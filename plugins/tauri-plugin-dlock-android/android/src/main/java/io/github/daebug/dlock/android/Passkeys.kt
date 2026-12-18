@@ -20,11 +20,6 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 @RequiresApi(34)
 internal object Passkeys {
-  /** Google's list of browsers allowed to tell which website asks (assets, refreshed with DLOCK). */
-  private const val ALLOWLIST = "passkey_privileged_browsers.json"
-
-  @Volatile private var allowlist: String? = null
-
   /** Unique request codes: Android keeps one PendingIntent per code. */
   private val requestCodes = AtomicInteger(0)
 
@@ -33,9 +28,8 @@ internal object Passkeys {
    * apps and for anything else that sets an origin.
    */
   fun origin(context: Context, caller: CallingAppInfo): String? {
-    val list = allowlist ?: context.assets.open(ALLOWLIST).bufferedReader().use { it.readText() }.also { allowlist = it }
     return try {
-      caller.getOrigin(list)?.trimEnd('/')
+      caller.getOrigin(Browsers.allowlist(context))?.trimEnd('/')
     } catch (e: IllegalStateException) {
       null
     } catch (e: IllegalArgumentException) {

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<!-- DLOCK mark: a padlock whose body is the letter D (64-unit grid, see src/Logo.tsx). -->
+<defs>
+  <radialGradient id="glow" cx="30%" cy="22%" r="80%">
+    <stop offset="0" stop-color="#4a1a10"/>
+    <stop offset="0.6" stop-color="#0d0d0d"/>
+  </radialGradient>
+</defs>
+<rect width="1024" height="1024" rx="225" fill="url(#glow)"/>
+<g transform="translate(512 528) scale(10) translate(-32 -32.5)">
+  <path d="M22 28V20a10 10 0 0 1 20 0v8" fill="none" stroke="#eb5939" stroke-width="6"/>
+  <path d="M18 26H34A16 16 0 0 1 34 58H18a4 4 0 0 1-4-4V30a4 4 0 0 1 4-4zM30.5 42.92A4.2 4.2 0 1 1 33.5 42.92L34 48H30z" fill="#eee8dc" fill-rule="evenodd"/>
+</g>
+</svg>

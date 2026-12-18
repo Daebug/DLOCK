@@ -24,5 +24,7 @@ pub mod vault_file;
 /// The secret-string type the session takes (and its read access), re-exported so the app needs
 /// no extra dependency.
 pub use secrecy::{ExposeSecret, SecretString};
+/// Wipes a value (e.g. a password copy) from memory when dropped; re-exported like the above.
+pub use secrecy::zeroize::Zeroizing;
 /// The decrypted vault type, re-exported so the app needs no direct `keepass` dependency.
 pub use keepass::Database;

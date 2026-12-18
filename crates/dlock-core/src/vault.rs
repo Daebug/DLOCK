@@ -115,6 +115,108 @@ pub fn looks_like_kdbx(bytes: &[u8]) -> bool {
     bytes.starts_with(&[0x03, 0xD9, 0xA2, 0x9A, 0x67, 0xFB, 0x4B, 0xB5])
 }
 
+/// How much work opening a KDBX 4 file asks for: its key-derivation settings, which anyone who
+/// makes the file chooses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KdfCost {
+    /// Argon2d or Argon2id.
+    Argon2 { iterations: u64, memory_bytes: u64, parallelism: u32 },
+    /// AES-KDF.
+    Aes { rounds: u64 },
+}
+
+/// The key-derivation settings in a KDBX 4 file's header, read without the password, so a file
+/// from someone else can be refused before opening it takes minutes or all memory. `None` if the
+/// header isn't KDBX 4 or its settings can't be read.
+///
+/// Reads like the keepass crate (`format/kdbx4/parse.rs`, `format/variant_dictionary.rs`,
+/// `config.rs`): the last settings field (11) counts, and in it the last value of each name, so
+/// the settings checked are the ones keepass uses.
+pub fn kdf_cost(bytes: &[u8]) -> Option<KdfCost> {
+    const VERSION_HEADER: usize = 12;
+    const HEADER_END: u8 = 0;
+    const HEADER_KDF_PARAMS: u8 = 11;
+    if !looks_like_kdbx(bytes) || u16_at(bytes, 10)? != 4 {
+        return None;
+    }
+    let mut pos = VERSION_HEADER;
+    let mut params = None;
+    loop {
+        let field = *bytes.get(pos)?;
+        let len = u32_at(bytes, pos + 1)? as usize;
+        let start = pos + 5;
+        let end = start.checked_add(len)?;
+        let value = bytes.get(start..end)?;
+        pos = end;
+        match field {
+            HEADER_END => break,
+            HEADER_KDF_PARAMS => params = Some(value),
+            _ => {}
+        }
+    }
+    kdf_cost_from_params(params?)
+}
+
+/// Reads KeePass's "variant dictionary" holding the key-derivation settings.
+fn kdf_cost_from_params(dict: &[u8]) -> Option<KdfCost> {
+    const DICT_VERSION: u16 = 0x0100;
+    const U32: u8 = 0x04;
+    const U64: u8 = 0x05;
+    const BYTES: u8 = 0x42;
+    const ARGON2D: [u8; 16] = [0xef, 0x63, 0x6d, 0xdf, 0x8c, 0x29, 0x44, 0x4b, 0x91, 0xf7, 0xa9, 0xa4, 0x03, 0xe3, 0x0a, 0x0c];
+    const ARGON2ID: [u8; 16] = [0x9e, 0x29, 0x8b, 0x19, 0x56, 0xdb, 0x47, 0x73, 0xb2, 0x3d, 0xfc, 0x3e, 0xc6, 0xf0, 0xa1, 0xe6];
+    const AES_KDBX3: [u8; 16] = [0xc9, 0xd9, 0xf3, 0x9a, 0x62, 0x8a, 0x44, 0x60, 0xbf, 0x74, 0x0d, 0x08, 0xc1, 0x8a, 0x4f, 0xea];
+    const AES_KDBX4: [u8; 16] = [0x7c, 0x02, 0xbb, 0x82, 0x79, 0xa7, 0x4a, 0xc0, 0x92, 0x7d, 0x11, 0x4a, 0x00, 0x64, 0x82, 0x38];
+
+    if u16_at(dict, 0)? != DICT_VERSION {
+        return None;
+    }
+    // (type, name, value); a later value of the same name replaces an earlier one.
+    let mut values: Vec<(u8, &[u8], &[u8])> = Vec::new();
+    let mut pos = 2;
+    while pos + 9 < dict.len() {
+        let kind = *dict.get(pos)?;
+        let name_len = u32_at(dict, pos + 1)? as usize;
+        let name_start = pos + 5;
+        let name_end = name_start.checked_add(name_len)?;
+        let name = dict.get(name_start..name_end)?;
+        let value_len = u32_at(dict, name_end)? as usize;
+        let value_start = name_end + 4;
+        let value_end = value_start.checked_add(value_len)?;
+        let value = dict.get(value_start..value_end)?;
+        pos = value_end;
+        values.retain(|(_, known, _)| *known != name);
+        values.push((kind, name, value));
+    }
+    // keepass refuses a dictionary without its end marker.
+    if *dict.get(pos)? != 0 {
+        return None;
+    }
+    let get = |name: &[u8], kind: u8| values.iter().find(|(k, n, _)| *n == name && *k == kind).map(|(_, _, v)| *v);
+    let u64_of = |name: &[u8]| get(name, U64).filter(|v| v.len() == 8).and_then(|v| u64_at(v, 0));
+    let uuid = get(b"$UUID", BYTES)?;
+    if uuid == ARGON2D || uuid == ARGON2ID {
+        let parallelism = get(b"P", U32).filter(|v| v.len() == 4).and_then(|v| u32_at(v, 0))?;
+        Some(KdfCost::Argon2 { iterations: u64_of(b"I")?, memory_bytes: u64_of(b"M")?, parallelism })
+    } else if uuid == AES_KDBX3 || uuid == AES_KDBX4 {
+        Some(KdfCost::Aes { rounds: u64_of(b"R")? })
+    } else {
+        None
+    }
+}
+
+fn u16_at(bytes: &[u8], pos: usize) -> Option<u16> {
+    Some(u16::from_le_bytes(bytes.get(pos..pos.checked_add(2)?)?.try_into().ok()?))
+}
+
+fn u32_at(bytes: &[u8], pos: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(bytes.get(pos..pos.checked_add(4)?)?.try_into().ok()?))
+}
+
+fn u64_at(bytes: &[u8], pos: usize) -> Option<u64> {
+    Some(u64::from_le_bytes(bytes.get(pos..pos.checked_add(8)?)?.try_into().ok()?))
+}
+
 /// A new, empty vault: KDBX 4.1, AES-256, Argon2id, recycle bin enabled.
 pub fn new_database(kdf: &KdfParams) -> Database {
     let mut config = DatabaseConfig::default();

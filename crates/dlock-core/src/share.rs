@@ -14,11 +14,24 @@ use crate::entries;
 use crate::join;
 use crate::pairing::{self, PairingError};
 use crate::sync_link::PairingSecret;
-use crate::vault::{self, KdfParams, VaultError};
+use crate::vault::{self, KdfCost, KdfParams, VaultError};
 
 /// Start of every share QR's text; the QR reader looks for it.
 pub const QR_PREFIX: &str = "dlock-share:";
 const VERSION: u8 = 1;
+
+/// Largest share file accepted. Shares hold text only (no attachments): a few KiB per entry.
+/// Also bounds how much a compressed share can grow when opened.
+pub const MAX_SHARE_BYTES: usize = 1024 * 1024;
+
+/// The most work a received share may ask for when it's opened (its key-derivation settings are
+/// chosen by whoever made it). DLOCK's own shares use 256 MiB × 2 passes; KeePassXC's defaults
+/// are smaller.
+const MAX_ARGON2_MEMORY: u64 = 1024 * 1024 * 1024;
+/// Memory × passes: 16 times DLOCK's own setting.
+const MAX_ARGON2_WORK: u64 = 8 * 1024 * 1024 * 1024;
+const MAX_ARGON2_PARALLELISM: u32 = 16;
+const MAX_AES_ROUNDS: u64 = 100_000_000;
 
 /// What the device showing the QR does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,6 +74,10 @@ pub enum ShareError {
     NothingChosen,
     #[error("this isn't a shared DLOCK / KeePass file")]
     NotAVault,
+    #[error("this shared file is too large")]
+    TooLarge,
+    #[error("this shared file asks for too much work to open; ask for a new one from DLOCK")]
+    TooSlow,
 }
 
 impl ShareOffer {
@@ -118,15 +135,36 @@ pub fn build_share(db: &Database, ids: &[String], password: &str, kdf: &KdfParam
     }
     let mut bytes = Vec::new();
     vault::save(&mut share, &mut bytes, password)?;
+    if bytes.len() > MAX_SHARE_BYTES {
+        return Err(VaultError::Share(ShareError::TooLarge));
+    }
     Ok(bytes)
 }
 
-/// Opens a received share with its share password.
+/// Opens a received share with its share password. Files over [`MAX_SHARE_BYTES`] or whose
+/// key-derivation settings would take too long or too much memory are refused before opening.
 pub fn open_share(bytes: &[u8], password: &str) -> Result<Database, VaultError> {
     if !vault::looks_like_kdbx(bytes) {
         return Err(VaultError::Share(ShareError::NotAVault));
     }
+    if bytes.len() > MAX_SHARE_BYTES {
+        return Err(VaultError::Share(ShareError::TooLarge));
+    }
+    if !affordable(vault::kdf_cost(bytes).ok_or(ShareError::NotAVault)?) {
+        return Err(VaultError::Share(ShareError::TooSlow));
+    }
     vault::open(&mut &bytes[..], password)
+}
+
+fn affordable(cost: KdfCost) -> bool {
+    match cost {
+        KdfCost::Argon2 { iterations, memory_bytes, parallelism } => {
+            memory_bytes <= MAX_ARGON2_MEMORY
+                && memory_bytes.checked_mul(iterations).is_some_and(|work| work <= MAX_ARGON2_WORK)
+                && parallelism <= MAX_ARGON2_PARALLELISM
+        }
+        KdfCost::Aes { rounds } => rounds <= MAX_AES_ROUNDS,
+    }
 }
 
 #[cfg(test)]

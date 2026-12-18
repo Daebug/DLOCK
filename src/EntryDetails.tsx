@@ -1,4 +1,5 @@
 import { ReactNode, useEffect, useState } from "react";
+import { CopyButton } from "./CopyButton";
 import { displayTitle } from "./entries";
 import { useNotice } from "./useNotice";
 import {
@@ -19,7 +20,8 @@ const COPIED_LABELS: Record<CopyableField, string> = {
 
 interface EntryDetailsProps {
   id: string;
-  onBack: () => void;
+  /** Back to the list; left out where the list is already on screen beside the entry. */
+  onBack?: () => void;
   onEdit: () => void;
   onDeleted: () => void;
   /** Share this entry with another DLOCK. */
@@ -51,13 +53,16 @@ export function EntryDetails({ id, onBack, onEdit, onDeleted, onShare }: EntryDe
     };
   }, [id]);
 
-  async function handleCopy(field: CopyableField) {
+  /** Copies a field; returns whether it worked (an error is shown here). */
+  async function handleCopy(field: CopyableField): Promise<boolean> {
     setError(null);
     try {
       const seconds = await copyField(id, field);
       setNotice(`${COPIED_LABELS[field]} copied. The clipboard clears in ${seconds} s.`);
+      return true;
     } catch (err) {
       setError(String(err));
+      return false;
     }
   }
 
@@ -88,23 +93,23 @@ export function EntryDetails({ id, onBack, onEdit, onDeleted, onShare }: EntryDe
 
   return (
     <div className="entry-details">
-      <button type="button" className="link-button" onClick={onBack}>
-        ‹ All entries
-      </button>
+      {onBack && (
+        <button type="button" className="link-button" onClick={onBack}>
+          ‹ All entries
+        </button>
+      )}
 
       {details === null ? (
         !error && <p>Loading…</p>
       ) : (
         <>
-          <h2>{displayTitle(details)}</h2>
+          <h2 className="entry-name">{displayTitle(details)}</h2>
           <dl>
             {details.username && (
               <Field label="Username">
                 <span className="value-row">
                   <span>{details.username}</span>
-                  <button type="button" className="link-button" onClick={() => void handleCopy("username")}>
-                    Copy
-                  </button>
+                  <CopyButton onCopy={() => handleCopy("username")} />
                 </span>
               </Field>
             )}
@@ -121,16 +126,14 @@ export function EntryDetails({ id, onBack, onEdit, onDeleted, onShare }: EntryDe
                     >
                       {password === null ? "Show" : "Hide"}
                     </button>
-                    <button type="button" className="link-button" onClick={() => void handleCopy("password")}>
-                      Copy
-                    </button>
+                    <CopyButton onCopy={() => handleCopy("password")} />
                   </span>
                 </span>
               </Field>
             )}
             {details.otp && (
               <Field label="Verification code">
-                <VerificationCode id={id} onCopy={() => void handleCopy("otp")} />
+                <VerificationCode id={id} onCopy={() => handleCopy("otp")} />
               </Field>
             )}
             {details.otpError && (

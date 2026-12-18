@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   deletedText,
   displayTitle,
+  entryInitial,
   entrySubtitle,
   filterSection,
   groupAudit,
@@ -39,6 +40,22 @@ describe("displayTitle", () => {
   it("uses a placeholder for empty or blank titles", () => {
     expect(displayTitle({ title: "" })).toBe("(no title)");
     expect(displayTitle({ title: "   " })).toBe("(no title)");
+  });
+});
+
+describe("entryInitial", () => {
+  it("uppercases the first character, ignoring leading spaces", () => {
+    expect(entryInitial({ title: "example" })).toBe("E");
+    expect(entryInitial({ title: "  bank" })).toBe("B");
+  });
+
+  it("keeps an emoji whole", () => {
+    expect(entryInitial({ title: "🔑 Keys" })).toBe("🔑");
+  });
+
+  it("uses ? for empty or blank titles", () => {
+    expect(entryInitial({ title: "" })).toBe("?");
+    expect(entryInitial({ title: "   " })).toBe("?");
   });
 });
 

@@ -11,9 +11,10 @@ use dlock_core::entries::{
     create_entry, create_wifi_entry, delete_entry, list_entries, update_entry, EntryInput, OtpChange, WIFI_GROUP,
 };
 use dlock_core::join::{self, JoinStatus};
-use dlock_core::share::{build_share, open_share, ShareError};
+use dlock_core::share::{build_share, open_share, ShareError, MAX_SHARE_BYTES};
 use dlock_core::sync_link::{kind, Link, LinkError};
-use dlock_core::vault::{self, VaultError};
+use dlock_core::vault::{self, KdfCost, VaultError};
+use keepass::config::KdfConfig;
 use keepass::db::{fields, Value};
 use keepass::Database;
 
@@ -79,6 +80,78 @@ fn the_share_needs_its_own_password() {
     let bytes = build_share(&db, &ids[..1], SHARE_PASSWORD, &fast_kdf()).expect("share");
     assert!(matches!(open_share(&bytes, PASSWORD), Err(VaultError::WrongPassword)));
     assert!(matches!(open_share(b"not a vault", SHARE_PASSWORD), Err(VaultError::Share(ShareError::NotAVault))));
+}
+
+/// Replaces the value called `name` in a share's key-derivation settings, like a crafted file
+/// would (the header is only checked once the password is, after this work). `width` is 4 or 8.
+fn with_kdf_value(mut bytes: Vec<u8>, name: u8, width: u8, value: u64) -> Vec<u8> {
+    let kind = if width == 8 { 0x05 } else { 0x04 };
+    let marker = [kind, 1, 0, 0, 0, name, width, 0, 0, 0];
+    let at = bytes.windows(marker.len()).position(|w| w == marker).expect("setting in header") + marker.len();
+    bytes[at..at + usize::from(width)].copy_from_slice(&value.to_le_bytes()[..usize::from(width)]);
+    bytes
+}
+
+fn too_slow(bytes: &[u8]) -> bool {
+    matches!(open_share(bytes, SHARE_PASSWORD), Err(VaultError::Share(ShareError::TooSlow)))
+}
+
+#[test]
+fn the_key_derivation_settings_are_read_from_the_header() {
+    let (db, ids) = sender();
+    let bytes = build_share(&db, &ids[..1], SHARE_PASSWORD, &fast_kdf()).expect("share");
+    let kdf = fast_kdf();
+    assert_eq!(
+        vault::kdf_cost(&bytes),
+        Some(KdfCost::Argon2 { iterations: kdf.iterations, memory_bytes: kdf.memory_bytes, parallelism: kdf.parallelism })
+    );
+    assert_eq!(vault::kdf_cost(&with_kdf_value(bytes, b'I', 8, 7)), Some(KdfCost::Argon2 {
+        iterations: 7,
+        memory_bytes: kdf.memory_bytes,
+        parallelism: kdf.parallelism
+    }));
+}
+
+#[test]
+fn shares_asking_for_too_much_work_are_refused_before_opening() {
+    let (db, ids) = sender();
+    let bytes = build_share(&db, &ids[..1], SHARE_PASSWORD, &fast_kdf()).expect("share");
+    assert!(too_slow(&with_kdf_value(bytes.clone(), b'I', 8, 4_000_000_000)), "too many passes");
+    assert!(too_slow(&with_kdf_value(bytes.clone(), b'M', 8, 64 * 1024 * 1024 * 1024)), "too much memory");
+    assert!(too_slow(&with_kdf_value(bytes.clone(), b'P', 4, 1000)), "too many lanes");
+    let work = with_kdf_value(with_kdf_value(bytes.clone(), b'M', 8, 1024 * 1024 * 1024), b'I', 8, 9);
+    assert!(too_slow(&work), "1 GiB × 9 passes is over the total");
+    assert!(open_share(&bytes, SHARE_PASSWORD).is_ok(), "DLOCK's own share still opens");
+
+    let mut aes = vault::new_database(&fast_kdf());
+    aes.config.kdf_config = KdfConfig::Aes { rounds: 10 };
+    let mut aes_bytes = Vec::new();
+    vault::save(&mut aes, &mut aes_bytes, SHARE_PASSWORD).expect("save");
+    assert_eq!(vault::kdf_cost(&aes_bytes), Some(KdfCost::Aes { rounds: 10 }));
+    assert!(open_share(&aes_bytes, SHARE_PASSWORD).is_ok(), "a cheap AES-KDF share opens");
+    assert!(too_slow(&with_kdf_value(aes_bytes, b'R', 8, u64::MAX)));
+}
+
+#[test]
+fn damaged_large_or_old_headers_are_refused_without_crashing() {
+    let (db, ids) = sender();
+    let bytes = build_share(&db, &ids[..1], SHARE_PASSWORD, &fast_kdf()).expect("share");
+    for end in 0..=bytes.len() {
+        vault::kdf_cost(&bytes[..end]);
+    }
+    assert_eq!(vault::kdf_cost(&bytes[..40]), None, "cut inside the header");
+
+    let mut kdbx3 = bytes.clone();
+    kdbx3[10..12].copy_from_slice(&3u16.to_le_bytes());
+    assert!(matches!(open_share(&kdbx3, SHARE_PASSWORD), Err(VaultError::Share(ShareError::NotAVault))));
+
+    let mut garbage = bytes[..12].to_vec();
+    garbage.extend((0..500u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8));
+    assert!(matches!(open_share(&garbage, SHARE_PASSWORD), Err(VaultError::Share(ShareError::NotAVault))));
+
+    let mut large = bytes;
+    large.resize(MAX_SHARE_BYTES + 1, 0);
+    assert!(matches!(open_share(&large, SHARE_PASSWORD), Err(VaultError::Share(ShareError::TooLarge))));
 }
 
 #[test]

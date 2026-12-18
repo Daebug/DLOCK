@@ -7,7 +7,18 @@
     <script type="module" src="dist/popup.js"></script>
   </head>
   <body>
-    <h1>DLOCK</h1>
+    <h1>
+      <!-- DLOCK's mark (same shapes as src/Logo.tsx). -->
+      <svg class="logo" viewBox="0 0 64 64" aria-hidden="true">
+        <path d="M22 28V20a10 10 0 0 1 20 0v8" fill="none" stroke="#eb5939" stroke-width="6" />
+        <path
+          d="M18 26H34A16 16 0 0 1 34 58H18a4 4 0 0 1-4-4V30a4 4 0 0 1 4-4zM30.5 42.92A4.2 4.2 0 1 1 33.5 42.92L34 48H30z"
+          fill="currentColor"
+          fill-rule="evenodd"
+        />
+      </svg>
+      DLOCK
+    </h1>
     <p id="message" role="status">Connecting to DLOCK…</p>
     <button id="action" type="button" hidden></button>
     <ul id="entries"></ul>

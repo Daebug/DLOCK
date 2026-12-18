@@ -2,7 +2,8 @@
 //! extension connects to it, and talk to it through its standard input and output. It passes each
 //! message on, unchanged, to the running DLOCK app through a named pipe, and passes DLOCK's answer
 //! back. It never sees the vault, keeps nothing and writes nothing to disk; all checks happen in
-//! DLOCK.
+//! DLOCK. It only checks that the pipe belongs to this Windows user, so another account on the PC
+//! can't pose as DLOCK.
 //!
 //! Message format (both sides): a 32-bit length in the computer's byte order (little-endian on
 //! Windows PCs), then that many bytes of UTF-8 JSON. One answer per message, in order.
@@ -32,9 +33,10 @@ fn main() -> ExitCode {
     }
     let mut browser_in = io::stdin().lock();
     let mut browser_out = io::stdout().lock();
+    // Someone else's pipe under DLOCK's name counts as DLOCK not running.
     let mut pipe = match connect() {
-        Ok(pipe) => pipe,
-        Err(_) => {
+        Ok(pipe) if owned_by_me(&pipe).unwrap_or(false) => pipe,
+        _ => {
             let _ = write_message(&mut browser_out, NOT_RUNNING);
             return ExitCode::FAILURE;
         }
@@ -64,6 +66,60 @@ fn connect() -> io::Result<File> {
             }
             result => return result,
         }
+    }
+}
+
+/// Whether the pipe is owned by the Windows user running this host. Pipe names are shared by every
+/// account on the PC, so another account could create DLOCK's pipe name first; DLOCK makes its pipe
+/// owned by the user it runs as.
+#[cfg(windows)]
+fn owned_by_me(pipe: &File) -> io::Result<bool> {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::{HANDLE, HLOCAL, LocalFree};
+    use windows::Win32::Security::Authorization::{GetSecurityInfo, SE_KERNEL_OBJECT};
+    use windows::Win32::Security::{EqualSid, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, TOKEN_USER};
+
+    let user = current_user()?;
+    let mut owner = PSID::default();
+    let mut descriptor = PSECURITY_DESCRIPTOR::default();
+    // SAFETY: `pipe` is an open handle (opened with read access, which includes reading its owner);
+    // `owner` points into `descriptor`, which Windows allocates and is freed below after the
+    // comparison. `user` is a TOKEN_USER buffer from `current_user`, alive for the comparison.
+    unsafe {
+        let handle = HANDLE(pipe.as_raw_handle());
+        GetSecurityInfo(handle, SE_KERNEL_OBJECT, OWNER_SECURITY_INFORMATION, Some(&mut owner), None, None, None, Some(&mut descriptor))
+            .ok()?;
+        let mine = EqualSid(owner, (*user.as_ptr().cast::<TOKEN_USER>()).User.Sid).is_ok();
+        LocalFree(Some(HLOCAL(descriptor.0)));
+        Ok(mine)
+    }
+}
+
+/// DLOCK's pipe exists only on Windows.
+#[cfg(not(windows))]
+fn owned_by_me(_pipe: &File) -> io::Result<bool> {
+    Ok(false)
+}
+
+/// The current user's TOKEN_USER (their security identifier), in a buffer aligned for it.
+#[cfg(windows)]
+fn current_user() -> io::Result<Vec<u64>> {
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TokenUser};
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    // SAFETY: standard token query; the buffer is sized by the first call and aligned for
+    // TOKEN_USER (u64 elements); the token handle is closed before returning.
+    unsafe {
+        let mut token = HANDLE::default();
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token)?;
+        let mut size = 0;
+        let _ = GetTokenInformation(token, TokenUser, None, 0, &mut size);
+        let mut buffer = vec![0u64; (size as usize).div_ceil(8)];
+        let result = GetTokenInformation(token, TokenUser, Some(buffer.as_mut_ptr().cast()), size, &mut size);
+        let _ = CloseHandle(token);
+        result?;
+        Ok(buffer)
     }
 }
 
@@ -187,5 +243,54 @@ mod tests {
         }
         let input = frame(b"{}");
         assert!(relay(&mut Cursor::new(input), &mut Vec::new(), &mut ClosedPipe).is_err());
+    }
+
+    /// A pipe made like DLOCK's (owned by this user) passes the owner check. (A pipe owned by
+    /// another account can't be made without that account or admin rights.)
+    #[cfg(windows)]
+    #[test]
+    fn a_pipe_made_like_dlocks_belongs_to_this_user() {
+        use windows::Win32::Foundation::{CloseHandle, HLOCAL, LocalFree};
+        use windows::Win32::Security::Authorization::{
+            ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+        };
+        use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_USER};
+        use windows::Win32::Storage::FileSystem::PIPE_ACCESS_DUPLEX;
+        use windows::Win32::System::Pipes::{CreateNamedPipeW, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE};
+        use windows::core::{HSTRING, PWSTR};
+
+        let user = current_user().unwrap();
+        let name = format!(r"\\.\pipe\io.github.daebug.dlock.test-{}", std::process::id());
+        // SAFETY: test-only Windows calls with valid arguments; everything is freed at the end.
+        unsafe {
+            let mut text = PWSTR::null();
+            ConvertSidToStringSidW((*user.as_ptr().cast::<TOKEN_USER>()).User.Sid, &mut text).unwrap();
+            let sid = text.to_string().unwrap();
+            LocalFree(Some(HLOCAL(text.0.cast())));
+            let mut descriptor = PSECURITY_DESCRIPTOR::default();
+            let sddl = HSTRING::from(format!("O:{sid}D:P(A;;GA;;;{sid})"));
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(&sddl, SDDL_REVISION_1, &mut descriptor, None).unwrap();
+            let attributes = SECURITY_ATTRIBUTES {
+                nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+                lpSecurityDescriptor: descriptor.0,
+                bInheritHandle: false.into(),
+            };
+            let server = CreateNamedPipeW(
+                &HSTRING::from(name.as_str()),
+                PIPE_ACCESS_DUPLEX,
+                PIPE_TYPE_BYTE | PIPE_REJECT_REMOTE_CLIENTS,
+                1,
+                4096,
+                4096,
+                0,
+                Some(&attributes),
+            );
+            assert!(!server.is_invalid());
+            let client = OpenOptions::new().read(true).write(true).open(&name).unwrap();
+            assert!(owned_by_me(&client).unwrap());
+            drop(client);
+            let _ = CloseHandle(server);
+            LocalFree(Some(HLOCAL(descriptor.0)));
+        }
     }
 }

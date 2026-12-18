@@ -25,7 +25,11 @@ const ADDITIONAL_URL_PREFIX: &str = "KP2A_URL";
 const ANDROID_APP_SCHEME: &str = "androidapp://";
 
 /// Browsers whose reported web domain is trusted. In any other app a web domain is ignored: an
-/// app showing a bank's page in its own WebView could read what DLOCK fills in.
+/// app showing a bank's page in its own WebView could read what DLOCK fills in. On Android the
+/// domain also arrives only from a package signed with the browser's certificate on Google's list
+/// (Kotlin's `Browsers`), so an app installed under one of these names gets no website's entries.
+/// Keep the `<queries>` list in the plugin's `AndroidManifest.xml` the same (Android 11+ hides
+/// packages it doesn't name).
 const BROWSERS: &[&str] = &[
     "com.android.chrome",
     "com.chrome.beta",
@@ -249,8 +253,9 @@ fn contains_any(text: &str, words: &[&str]) -> bool {
 pub fn find_matches(db: &Database, request: &MatchRequest) -> Vec<AutofillEntry> {
     let package = request.package.trim();
     if is_browser(package) {
+        // Android reports the domain only, so the page counts as https.
         return match request.web_domain.as_deref().and_then(page_host) {
-            Some(host) => find_web_matches(db, &host),
+            Some(host) => find_web_matches(db, &WebPage { host, insecure: false }),
             None => Vec::new(),
         };
     }
@@ -262,9 +267,16 @@ pub fn find_matches(db: &Database, request: &MatchRequest) -> Vec<AutofillEntry>
     matches
 }
 
-/// The entries for a web page, given its host from [`web_page_host`] (desktop browser extension),
-/// sorted by title.
-pub fn find_web_matches(db: &Database, page: &str) -> Vec<AutofillEntry> {
+/// A web page asking for a login: its host (normalised like entry hosts) and whether it was loaded
+/// without encryption (`http:`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebPage {
+    pub host: String,
+    pub insecure: bool,
+}
+
+/// The entries for a web page from [`web_page`] (desktop browser extension), sorted by title.
+pub fn find_web_matches(db: &Database, page: &WebPage) -> Vec<AutofillEntry> {
     let mut matches: Vec<AutofillEntry> = live_entries(db)
         .filter(|entry| belongs_to_page(entry, page))
         .map(|entry| autofill_entry(&entry))
@@ -273,22 +285,31 @@ pub fn find_web_matches(db: &Database, page: &str) -> Vec<AutofillEntry> {
     matches
 }
 
-/// Whether entry `id` belongs to the web page with host `page`: the browser extension only gets
-/// values for entries that match the page they are filled into.
-pub fn entry_matches_web(db: &Database, id: &str, page: &str) -> Result<bool, VaultError> {
+/// Whether entry `id` belongs to `page`: the browser extension only gets values for entries that
+/// match the page they are filled into.
+pub fn entry_matches_web(db: &Database, id: &str, page: &WebPage) -> Result<bool, VaultError> {
     let entry = find(db, id)?;
     Ok(belongs_to_page(&entry, page))
 }
 
-/// The host of a page address from a desktop browser, normalised like entry hosts. Only `https:`
-/// and `http:` pages count (never `file:`, `chrome:`, extension pages…).
-pub fn web_page_host(url: &str) -> Option<String> {
+/// The page at an address from a desktop browser. Only `https:` and `http:` pages count (never
+/// `file:`, `chrome:`, extension pages…).
+pub fn web_page(url: &str) -> Option<WebPage> {
     let parsed = Url::parse(url.trim()).ok()?;
-    matches!(parsed.scheme(), "https" | "http").then(|| normalized_host(&parsed)).flatten()
+    let insecure = match parsed.scheme() {
+        "https" => false,
+        "http" => true,
+        _ => return None,
+    };
+    Some(WebPage { host: normalized_host(&parsed)?, insecure })
 }
 
-fn belongs_to_page(entry: &Entry, page: &str) -> bool {
-    targets(entry).any(|target| matches!(target, Target::Web(host) if host_matches(page, &host)))
+/// An `http:` page only gets entries saved with an `http://` address: anyone on the same network
+/// can change an unencrypted page, so it never gets an https site's login.
+fn belongs_to_page(entry: &Entry, page: &WebPage) -> bool {
+    targets(entry).any(|target| {
+        matches!(target, Target::Web { host, http } if host_matches(&page.host, &host) && (http || !page.insecure))
+    })
 }
 
 /// Every entry outside the Recycle Bin, for "Choose from DLOCK…", sorted by title.
@@ -354,7 +375,8 @@ pub fn is_browser(package: &str) -> bool {
 #[derive(Debug, PartialEq)]
 enum Target {
     App(String),
-    Web(String),
+    /// `http`: the saved address explicitly starts with `http://`.
+    Web { host: String, http: bool },
 }
 
 /// The apps and websites an entry belongs to (see the module docs).
@@ -375,7 +397,10 @@ fn targets(entry: &Entry) -> impl Iterator<Item = Target> + '_ {
             Some(scheme) if scheme.eq_ignore_ascii_case(ANDROID_APP_SCHEME) => {
                 Some(Target::App(text[ANDROID_APP_SCHEME.len()..].trim_end_matches('/').to_string()))
             }
-            _ => entry_host(text).map(Target::Web),
+            _ => entry_host(text).map(|host| Target::Web {
+                host,
+                http: text.get(..7).is_some_and(|scheme| scheme.eq_ignore_ascii_case("http://")),
+            }),
         }
     })
 }
@@ -473,14 +498,15 @@ mod tests {
     }
 
     #[test]
-    fn web_page_hosts_come_only_from_web_pages() {
-        assert_eq!(web_page_host("https://www.Example.com/login?x=1").as_deref(), Some("example.com"));
-        assert_eq!(web_page_host("http://192.168.1.10:8080/").as_deref(), Some("192.168.1.10"));
-        assert_eq!(web_page_host("chrome://settings/"), None);
-        assert_eq!(web_page_host("chrome-extension://abcdefghijklmnop/popup.html"), None);
-        assert_eq!(web_page_host("file:///C:/login.html"), None);
-        assert_eq!(web_page_host("example.com"), None);
-        assert_eq!(web_page_host(""), None);
+    fn web_pages_come_only_from_web_addresses() {
+        let page = |host: &str, insecure| Some(WebPage { host: host.into(), insecure });
+        assert_eq!(web_page("https://www.Example.com/login?x=1"), page("example.com", false));
+        assert_eq!(web_page("HTTP://192.168.1.10:8080/"), page("192.168.1.10", true));
+        assert_eq!(web_page("chrome://settings/"), None);
+        assert_eq!(web_page("chrome-extension://abcdefghijklmnop/popup.html"), None);
+        assert_eq!(web_page("file:///C:/login.html"), None);
+        assert_eq!(web_page("example.com"), None);
+        assert_eq!(web_page(""), None);
     }
 
     #[test]

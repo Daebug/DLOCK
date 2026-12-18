@@ -271,9 +271,9 @@ fn read_string(env: &mut JNIEnv, text: &JString) -> Result<String, String> {
 }
 
 /// Returns the text as a Java string, or throws the error and returns null.
-fn string_or_throw(env: &mut JNIEnv, result: Result<String, String>) -> jstring {
+fn string_or_throw(env: &mut JNIEnv, result: Result<impl AsRef<str>, String>) -> jstring {
     let result = result.and_then(|text| {
-        env.new_string(text).map_err(|_| "internal error: the answer couldn't be passed on".to_string())
+        env.new_string(text.as_ref()).map_err(|_| "internal error: the answer couldn't be passed on".to_string())
     });
     throw_on_error(env, result).map_or(std::ptr::null_mut(), |text| text.into_raw())
 }
